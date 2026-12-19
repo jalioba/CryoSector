@@ -1,0 +1,13 @@
+<Project Sdk="Godot.NET.Sdk/4.8.0">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+    <DisableTransitiveFrameworkReferenceDownloads>true</DisableTransitiveFrameworkReferenceDownloads>
+    <Version>0.4.0-dev</Version>
+  </PropertyGroup>
+  <ItemGroup>
+    <Content Include="assets/sector/*.txt;assets/sector/*.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

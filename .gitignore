@@ -485,3 +485,11 @@ $RECYCLE.BIN/
 
 # Vim temporary swap files
 *.swp
+
+/godot/.godot/
+/tools/godot_mcp/.venv/
+__pycache__/
+
+docs
+tools
+CryoSector/README.md

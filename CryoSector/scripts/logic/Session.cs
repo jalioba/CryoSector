@@ -1,0 +1,189 @@
+using System.Numerics;
+using static CryoSector.Logic.Kind;
+using static CryoSector.Logic.Catalog;
+using static CryoSector.Logic.Ore;
+
+namespace CryoSector.Logic;
+
+// Все координаты симуляции в клетках.
+public partial class Session
+{
+    public const int Size = 100, Rate = 24;
+    public const float Dt = 1f / Rate;
+    public readonly string[] Map = File.ReadAllLines(PathOf("level1.txt"));
+    public readonly Cell Spawn;
+    public readonly List<Building> Buildings = [];
+    readonly Building?[,] grid = new Building[Size, Size];
+    public Building? Core
+    {
+        get; private set;
+    }
+    public Vector2 Robot;
+    Cell? mining;
+    public Cell? Mining
+    {
+        get => mining;
+        set
+        {
+            if (value != mining)
+                mined = 0;
+            mining = value;
+        }
+    }
+    public int[] Stock = Price(120, 30);
+    readonly int[] capacity = new int[8];
+    public int Lesson = -1;
+    public float Distance;
+    public bool Returned, Delivered;
+    public int Ticks, Clock, Kills, WaveIndex, WeatherIndex;
+    public float Snow;
+    public int Sky => Rules.Weather[WeatherIndex][1];
+    public int NextWave => Rules.Preparation + WaveIndex * Rules.Interval;
+    public bool Lost => Core?.Hp <= 0;
+    public bool Won => !Lost && WaveIndex == Waves.Length && pending.Count == 0 && Enemies.Count == 0;
+    public Action<string>? Sound;
+    public string Notice = "";
+    public int NoticeUntil;
+    public void Tell(string message)
+    {
+        Notice = message;
+        NoticeUntil = Ticks + 72;
+    }
+
+    public Session()
+    {
+        if (Map.Length != Size || Map.Any(s => s.Length != Size || s.Any(c => !(".#SR" + Symbols).Contains(c))) ||
+           Map.Sum(s => s.Count(c => c == 'S')) != 1)
+            throw new InvalidDataException("Неверная карта сектора 1");
+        int y = Array.FindIndex(Map, s => s.Contains('S'));
+        Spawn = new(Map[y].IndexOf('S'), y);
+    }
+    public static bool Inside(Cell p) => p.X >= 0 && p.X < Size && p.Y >= 0 && p.Y < Size;
+    public char Tile(Cell p) => Inside(p) ? Map[p.Y][p.X] : '#';
+    public Building? At(Cell p) => Inside(p) ? grid[p.X, p.Y] : null;
+    public int Limit(int r) => Lesson < 0 ? capacity[r] : r switch { Copper => 150, Iron => 50, _ => 30 };
+    public bool Deposit(int r)
+    {
+        if (Stock[r] >= Limit(r))
+            return false;
+        Stock[r]++;
+        return true;
+    }
+    void Recount()
+    {
+        Array.Clear(capacity);
+        foreach (var b in Buildings.Where(b => b.Storage))
+            for (int i = 0; i < 8; i++)
+                capacity[i] += (int)(b.Info.Capacity / Rules.Values[i]);
+        for (int i = 0; i < 8; i++)
+            Stock[i] = Math.Min(Stock[i], capacity[i]);
+    }
+    public bool Land(Cell pos)
+    {
+        if (Core != null || !Valid(Hub, pos))
+            return false;
+        Core = Add(Hub, pos, 0, Price());
+        Robot = Core.Center;
+        Lesson = 0;
+        Paths();
+        return true;
+    }
+    Building Add(Kind kind, Cell pos, int dir, int[] cost)
+    {
+        Building b = kind switch
+        {
+            >= Drill1 and <= Drill3 => new Drill(kind, pos, this),
+            Belt or Fast => new Conveyor(kind, pos),
+            Furnace => new Smelter(pos),
+            >= CopperWall and <= BronzeWall => new Wall(kind, pos),
+            >= Cannon and <= Missile => Turret.Create(kind, pos),
+            _ => new Building(kind, pos)
+        };
+        b.Dir = dir;
+        b.Paid = cost;
+        Buildings.Add(b);
+        foreach (var c in pos.Area(b.Info.Size))
+            grid[c.X, c.Y] = b;
+        if (b.Storage)
+            Recount();
+        if (b.Electric)
+            dirty = true;
+        return b;
+    }
+    public void Remove(Building b, bool salvage)
+    {
+        if (b == Core || !Buildings.Remove(b))
+            return;
+        foreach (var c in b.Pos.Area(b.Info.Size))
+            grid[c.X, c.Y] = null;
+        RefundRepair(b);
+        Plans.RemoveAll(p => p.Old == b);
+        if (b.Storage)
+            Recount();
+        if (b.Electric)
+        {
+            dirty = true;
+            Manual.RemoveAll(w => w.A == b || w.B == b);
+        }
+        if (salvage)
+        {
+            for (int i = 0; i < 8; i++)
+                Stock[i] = Math.Min(Limit(i), Stock[i] + (int)(b.Paid[i] * b.Hp / b.Info.Life));
+            Sound?.Invoke("remove");
+        }
+    }
+
+    double mined;
+    public void Step(Vector2 move = default)
+    {
+        if (Core == null || Lost || Won)
+            return;
+        Ticks++;
+        if (move != default)
+        {
+            StopOrders();
+            Mining = null;
+            var start = Robot;
+            Robot = Vector2.Clamp(Robot + Vector2.Normalize(move) * 8 * Dt, new(.5f), new(Size - .5f));
+            Distance += Vector2.Distance(start, Robot);
+        }
+        Work(move != default);
+        if (repairs.Count == 0 && Mining is Cell p)
+        {
+            int r = Symbols.IndexOf(Tile(p));
+            if (r < 0 || At(p) != null)
+                Mining = null;
+            else if (Fly(p.Center, 1))
+            {
+                mined += Dt / Rules.Values[r];
+                if (mined >= 1)
+                    mined = Deposit(r) ? mined - 1 : 1;
+            }
+        }
+        bool training = Lesson >= 0;
+        if (!training)
+        {
+            Clock++;
+            if (WeatherIndex + 1 < Rules.Weather.Length && Clock >= Rules.Weather[WeatherIndex + 1][0] * Rate)
+                WeatherIndex++;
+        }
+        float weather = Sky == 4 ? 1 : Sky == 3 ? .4f : 0;
+        Snow += Math.Clamp(weather - Snow, -Dt / 3, Dt / 3);
+        Power();
+        Transport();
+        if (training)
+        {
+            bool done = Lesson switch
+            {
+                0 => Distance >= 5 && Returned,
+                1 => Buildings.Any(b => b.Kind == Drill1 && b.Pos.Area(2).Any(c => Tile(c) == 'M')),
+                2 => Delivered,
+                3 => Buildings.Any(b => b.Kind == Cannon),
+                _ => Buildings.OfType<Turret>().Count(t => t.Kind == Cannon && t.Ammo.Count(a => a == Copper) >= 10) >= Lesson - 3
+            };
+            if (done && ++Lesson == 6)
+                Lesson = -1;
+        }
+        else Combat();
+    }
+}

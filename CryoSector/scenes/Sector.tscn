@@ -1,0 +1,265 @@
+[gd_scene format=3 uid="uid://dlih5sx0gtq5m"]
+
+[ext_resource type="Script" path="res://scripts/sector/Sector.cs" id="1"]
+[ext_resource type="FontFile" path="res://assets/fonts/JetBrainsMonoNL-Bold.ttf" id="2"]
+[ext_resource type="Texture2D" path="res://assets/previews/Sector.png" id="3"]
+
+[node name="Sector" type="Control"]
+offset_right = 1920.0
+offset_bottom = 1080.0
+script = ExtResource("1")
+
+[node name="LandingLayout" type="Control" parent="."]
+offset_left = 0.0
+offset_top = 0.0
+offset_right = 1920.0
+offset_bottom = 1080.0
+
+
+[node name="Background" type="ColorRect" parent="LandingLayout"]
+offset_left = 0.0
+offset_top = 0.0
+offset_right = 1920.0
+offset_bottom = 1080.0
+color = Color(0.047,0.102,0.16,1)
+
+[node name="Map" type="TextureRect" parent="LandingLayout"]
+offset_left = 480.0
+offset_top = 60.0
+offset_right = 1440.0
+offset_bottom = 1020.0
+expand_mode = 1
+texture = ExtResource("3")
+
+[node name="BattleLayout" type="Control" parent="."]
+offset_left = 0.0
+offset_top = 0.0
+offset_right = 1920.0
+offset_bottom = 1080.0
+visible = false
+
+[node name="Header" type="ColorRect" parent="LandingLayout"]
+offset_left = 0.0
+offset_top = 0.0
+offset_right = 1920.0
+offset_bottom = 68.0
+color = Color(0.039,0.098,0.161,0.949)
+
+[node name="Brief" type="ColorRect" parent="LandingLayout"]
+offset_left = 44.0
+offset_top = 130.0
+offset_right = 434.0
+offset_bottom = 605.0
+color = Color(0.039,0.098,0.161,0.949)
+
+[node name="Legend" type="ColorRect" parent="LandingLayout"]
+offset_left = 1485.0
+offset_top = 130.0
+offset_right = 1870.0
+offset_bottom = 715.0
+color = Color(0.039,0.098,0.161,0.949)
+
+[node name="Header" type="ColorRect" parent="BattleLayout"]
+offset_left = 660.0
+offset_top = 12.0
+offset_right = 1260.0
+offset_bottom = 88.0
+color = Color(0.027,0.063,0.102,0.91)
+
+[node name="Status" type="ColorRect" parent="BattleLayout"]
+offset_left = 12.0
+offset_top = 12.0
+offset_right = 334.0
+offset_bottom = 118.0
+color = Color(0.027,0.063,0.102,0.91)
+
+[node name="Minimap" type="ColorRect" parent="BattleLayout"]
+offset_left = 1760.0
+offset_top = 12.0
+offset_right = 1908.0
+offset_bottom = 160.0
+color = Color(0.027,0.063,0.102,0.91)
+
+[node name="Training" type="ColorRect" parent="BattleLayout"]
+offset_left = 12.0
+offset_top = 1026.0
+offset_right = 650.0
+offset_bottom = 1068.0
+color = Color(0.027,0.063,0.102,0.91)
+
+[node name="Footer" type="ColorRect" parent="BattleLayout"]
+offset_left = 1606.0
+offset_top = 1022.0
+offset_right = 1908.0
+offset_bottom = 1068.0
+color = Color(0.027,0.063,0.102,0.91)
+
+[node name="Inspector" type="ColorRect" parent="BattleLayout"]
+offset_left = 1443.0
+offset_top = 176.0
+offset_right = 1908.0
+offset_bottom = 724.0
+color = Color(0.027,0.063,0.102,0.91)
+
+[node name="Palette" type="ColorRect" parent="BattleLayout"]
+offset_left = 1606.0
+offset_top = 804.0
+offset_right = 1908.0
+offset_bottom = 1018.0
+color = Color(0.027,0.063,0.102,0.91)
+
+[node name="Dialog" type="ColorRect" parent="BattleLayout"]
+offset_left = 572.0
+offset_top = 212.0
+offset_right = 1348.0
+offset_bottom = 872.0
+color = Color(0.039,0.098,0.161,0.949)
+
+[node name="Title" type="Label" parent="LandingLayout/Header"]
+offset_left = 40.0
+offset_top = 18.0
+offset_right = 560.0
+offset_bottom = 50.0
+theme_override_fonts/font = ExtResource("2")
+theme_override_font_sizes/font_size = 21
+text = "01   /   МЕСТО ВЫСАДКИ"
+
+[node name="Title" type="Label" parent="LandingLayout/Brief"]
+offset_left = 30.0
+offset_top = 26.0
+offset_right = 350.0
+offset_bottom = 56.0
+theme_override_fonts/font = ExtResource("2")
+theme_override_font_sizes/font_size = 19
+text = "СЕКТОР  01"
+
+[node name="Title" type="Label" parent="LandingLayout/Legend"]
+offset_left = 27.0
+offset_top = 28.0
+offset_right = 347.0
+offset_bottom = 58.0
+theme_override_fonts/font = ExtResource("2")
+theme_override_font_sizes/font_size = 17
+text = "МЕСТОРОЖДЕНИЯ"
+
+[node name="Category1" type="Button" parent="BattleLayout/Palette"]
+clip_text = true
+offset_left = 6.0
+offset_top = 162.0
+offset_right = 62.0
+offset_bottom = 208.0
+theme_override_fonts/font = ExtResource("2")
+theme_override_font_sizes/font_size = 15
+text = "Логистика"
+
+[node name="Category2" type="Button" parent="BattleLayout/Palette"]
+clip_text = true
+offset_left = 64.0
+offset_top = 162.0
+offset_right = 120.0
+offset_bottom = 208.0
+theme_override_fonts/font = ExtResource("2")
+theme_override_font_sizes/font_size = 15
+text = "Оборона"
+
+[node name="Category3" type="Button" parent="BattleLayout/Palette"]
+clip_text = true
+offset_left = 122.0
+offset_top = 162.0
+offset_right = 178.0
+offset_bottom = 208.0
+theme_override_fonts/font = ExtResource("2")
+theme_override_font_sizes/font_size = 15
+text = "Склады"
+
+[node name="Category4" type="Button" parent="BattleLayout/Palette"]
+clip_text = true
+offset_left = 180.0
+offset_top = 162.0
+offset_right = 236.0
+offset_bottom = 208.0
+theme_override_fonts/font = ExtResource("2")
+theme_override_font_sizes/font_size = 15
+text = "Добыча"
+
+[node name="Category5" type="Button" parent="BattleLayout/Palette"]
+clip_text = true
+offset_left = 238.0
+offset_top = 162.0
+offset_right = 294.0
+offset_bottom = 208.0
+theme_override_fonts/font = ExtResource("2")
+theme_override_font_sizes/font_size = 15
+text = "Энергия"
+
+[node name="Resume" type="Button" parent="BattleLayout/Dialog"]
+offset_left = 54.0
+offset_top = 156.0
+offset_right = 722.0
+offset_bottom = 234.0
+theme_override_fonts/font = ExtResource("2")
+theme_override_font_sizes/font_size = 15
+text = "Продолжить"
+
+[node name="Restart" type="Button" parent="BattleLayout/Dialog"]
+offset_left = 54.0
+offset_top = 262.0
+offset_right = 722.0
+offset_bottom = 340.0
+theme_override_fonts/font = ExtResource("2")
+theme_override_font_sizes/font_size = 15
+text = "Начать уровень заново"
+
+[node name="Settings" type="Button" parent="BattleLayout/Dialog"]
+offset_left = 54.0
+offset_top = 368.0
+offset_right = 722.0
+offset_bottom = 446.0
+theme_override_fonts/font = ExtResource("2")
+theme_override_font_sizes/font_size = 15
+text = "Настройки"
+
+[node name="Exit" type="Button" parent="BattleLayout/Dialog"]
+offset_left = 54.0
+offset_top = 474.0
+offset_right = 722.0
+offset_bottom = 552.0
+theme_override_fonts/font = ExtResource("2")
+theme_override_font_sizes/font_size = 15
+text = "В главное меню"
+
+[node name="Skip" type="Button" parent="BattleLayout/Training"]
+offset_left = 504.0
+offset_top = 3.0
+offset_right = 630.0
+offset_bottom = 39.0
+theme_override_fonts/font = ExtResource("2")
+theme_override_font_sizes/font_size = 15
+text = "Пропустить"
+
+[node name="Menu" type="Button" parent="BattleLayout/Status"]
+offset_left = 232.0
+offset_top = 56.0
+offset_right = 314.0
+offset_bottom = 96.0
+theme_override_fonts/font = ExtResource("2")
+theme_override_font_sizes/font_size = 15
+text = "Меню"
+
+[node name="Follow" type="Button" parent="BattleLayout/Footer"]
+offset_left = 5.0
+offset_top = 4.0
+offset_right = 144.0
+offset_bottom = 42.0
+theme_override_fonts/font = ExtResource("2")
+theme_override_font_sizes/font_size = 15
+text = "К роботу"
+
+[node name="Build" type="Button" parent="BattleLayout/Footer"]
+offset_left = 148.0
+offset_top = 4.0
+offset_right = 297.0
+offset_bottom = 42.0
+theme_override_fonts/font = ExtResource("2")
+theme_override_font_sizes/font_size = 15
+text = "Достроить"

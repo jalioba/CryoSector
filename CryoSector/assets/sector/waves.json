@@ -1,0 +1,12 @@
+[
+  {"Crawlers":6, "Swarm":0, "Delay":2},
+  {"Crawlers":10,"Swarm":0, "Delay":2},
+  {"Crawlers":10,"Swarm":8, "Delay":2},
+  {"Crawlers":16,"Swarm":8, "Delay":1.5},
+  {"Crawlers":18,"Swarm":16,"Delay":1.5},
+  {"Crawlers":24,"Swarm":20,"Delay":1.5},
+  {"Crawlers":28,"Swarm":28,"Delay":1},
+  {"Crawlers":36,"Swarm":32,"Delay":1},
+  {"Crawlers":42,"Swarm":44,"Delay":0.75},
+  {"Crawlers":54,"Swarm":56,"Delay":0.6}
+]
