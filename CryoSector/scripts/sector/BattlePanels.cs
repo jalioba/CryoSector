@@ -37,8 +37,8 @@ public partial class Sector
                 x + 33, y + 6, 23, amount > 0 ? White : Muted);
             if (interactive && Over(x, y, 96, 33))
             {
-                Box(x, 80, 192, 36);
-                Text($"{Names[i]}  {amount}", x + 10, 90, 21);
+                Box(x, 80, 224, 36);
+                Text($"{Names[i]}  {amount}/{game.Limit(i)}", x + 10, 90, 21);
             }
         }
         Line(new(396, 10), new(396, 66), 1, Muted);
@@ -57,8 +57,8 @@ public partial class Sector
             0 => $"Пройдено {Math.Min(5, game.Distance):0.0} / 5   ·   Стрелки тоже двигают робота",
             1 => "Дальше 4 клеток от ядра подведите провод через ЛЭП.",
             2 => "Начните у края бура. Колесо поворачивает стрелки.",
-            3 => "Оставьте 2 клетки от ядра для разгрузчика и ленты.",
-            _ => "Ядро → разгрузчик → конвейер → турель. Стрелки от ядра."
+            3 => "Поставьте турель через клетку от медного бура.",
+            _ => "Бур → лента → турель. Для второй используйте ещё один выход."
         };
         Text($"{game.Lesson + 1}/6", 14, 12, 23, Teal);
         Text(Tasks[game.Lesson], 62, 12, 23);
@@ -110,6 +110,7 @@ public partial class Sector
             if (Button("", x, y, 56, 56, tool == k))
             {
                 tool = k;
+                manualDirection = false;
                 selected = null;
                 source = null;
             }

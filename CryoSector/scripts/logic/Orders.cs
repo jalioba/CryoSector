@@ -5,9 +5,12 @@ using static CryoSector.Logic.Ore;
 
 namespace CryoSector.Logic;
 
-public record Plan(Kind Kind, Cell Pos, int Dir, bool Steel, Building? Old, Cell? Wire)
+public record Plan(Kind Kind, Cell Pos, int Dir, Building? Old, Cell? Wire, bool Steel = false)
 {
     public bool Active = true;
+    public int[] Cost { get; } = Old is Drill
+        ? All[Kind].Cost.Select((n, i) => n - Old.Info.Cost[i]).ToArray()
+        : All[Kind].Cost;
     public Vector2 Center => Pos.Center + new Vector2((All[Kind].Size - 1) * .5f);
     public bool Covers(Cell p) => p.X >= Pos.X && p.Y >= Pos.Y && p.X < Pos.X + All[Kind].Size && p.Y < Pos.Y + All[Kind].Size;
 }
@@ -30,7 +33,7 @@ public partial class Session
         }
         return k is not (>= Drill1 and <= Drill3) || ore;
     }
-    public bool Order(Kind k, Cell pos, int dir = 0, bool steel = false, Cell? wire = null)
+    public bool Order(Kind k, Cell pos, int dir = 0, Cell? wire = null, bool steel = false)
     {
         if (Core == null || k == Hub)
             return false;
@@ -39,7 +42,7 @@ public partial class Session
             k = Cross;
         if (!Valid(k, pos))
             return false;
-        Plans.Add(new(k, pos, dir, steel, old, wire));
+        Plans.Add(new(k, pos, dir, old, wire, steel));
         Mining = null;
         return true;
     }
@@ -67,7 +70,7 @@ public partial class Session
         foreach (var p in Plans)
             p.Active = false;
     }
-    public bool CanPay(int[] cost)
+    bool CanPay(int[] cost)
     {
         for (int i = 0; i < 8; i++)
         if (cost[i] > Stock[i])
@@ -79,16 +82,6 @@ public partial class Session
         for (int i = 0; i < 8; i++)
             Stock[i] -= cost[i];
     }
-    public int[] Cost(Plan p)
-    {
-        if (p.Kind == Belt && p.Steel && Stock[Iron] > 0)
-            return Price(0, 1);
-        var cost = All[p.Kind].Cost;
-        if (p.Old is not Drill b)
-            return cost;
-        var repair = RepairPrice([b]);
-        return cost.Select((n, i) => n - b.Paid[i] + repair[i]).ToArray();
-    }
     bool Fly(Vector2 target, float range)
     {
         if (Vector2.Distance(target, Robot) <= range)
@@ -97,76 +90,11 @@ public partial class Session
         return false;
     }
 
-    readonly Dictionary<Building, float> repairs = [];
-    public bool RepairBusy => repairs.Count > 0;
-    int[] payment = Price();
-    float total;
-    public static int[] RepairPrice(IEnumerable<Building> batch)
+    static readonly int[] IronBelt = Price(iron: 1);
+    int[] Cost(Plan p) => p.Kind == Belt && p.Steel && Stock[Iron] > 0 ? IronBelt : p.Cost;
+
+    void Work()
     {
-        double[] sums = new double[8];
-        foreach (var b in batch)
-        {
-            double damage = b.Info.Life - b.Hp;
-            if (b.Kind == Hub)
-                sums[Copper] += damage / 50;
-            else
-            for (int i = 0; i < 8; i++)
-                sums[i] += b.Paid[i] * damage / b.Info.Life * (b.Kind == CopperWall ? .25 : .5);
-        }
-        return sums.Select(x => (int)Math.Ceiling(x)).ToArray();
-    }
-    public bool Repair(IEnumerable<Building> batch)
-    {
-        var list = batch.Distinct().Where(b => Buildings.Contains(b) && b.Hp < b.Info.Life).ToArray();
-        if (repairs.Count > 0 || list.Length == 0 || !CanPay(RepairPrice(list)))
-            return false;
-        payment = RepairPrice(list);
-        Pay(payment);
-        total = 0;
-        foreach (var b in list)
-        {
-            repairs[b] = b.Info.Life - b.Hp;
-            total += repairs[b];
-        }
-        Mining = null;
-        return true;
-    }
-    void RefundRepair(Building? b = null)
-    {
-        if (repairs.Count == 0 || b != null && !repairs.ContainsKey(b))
-            return;
-        float left = b == null ? repairs.Values.Sum() : repairs[b];
-        for (int i = 0; i < 8; i++)
-            Stock[i] = Math.Min(Limit(i), Stock[i] + (int)(payment[i] * left / total));
-        if (b == null)
-            repairs.Clear();
-        else
-            repairs.Remove(b);
-    }
-    void Work(bool manual)
-    {
-        if (repairs.Count > 0)
-        {
-            var b = repairs.Keys.OrderBy(b => Vector2.DistanceSquared(b.Center, Robot)).ThenBy(b => b.Hp / b.Info.Life).First();
-            if (manual && Vector2.Distance(b.Center, Robot) > 6)
-            {
-                RefundRepair();
-                return;
-            }
-            if (Fly(b.Center, 6))
-            {
-                float amount = Math.Min(repairs[b], 50 * Dt);
-                b.Hp = Math.Min(b.Info.Life, b.Hp + amount);
-                repairs[b] -= amount;
-                if (repairs[b] < .001f)
-                {
-                    if (b.Info.Life - b.Hp < .005f)
-                        b.Hp = b.Info.Life;
-                    repairs.Remove(b);
-                }
-            }
-            return;
-        }
         while (Plans.Count > 0)
         {
             Plan? target = null;
@@ -193,22 +121,21 @@ public partial class Session
             Plans.Remove(target);
             var links = target.Old is Drill drill ? Manual.Where(w => w.Has(drill)).ToArray() : [];
             if (target.Old is Building old)
-            {
-                if (target.Kind == Fast)
-                for (int i = 0; i < 8; i++)
-                    Stock[i] = Math.Min(Limit(i), Stock[i] + old.Paid[i]);
                 Remove(old, false);
-            }
-            var built = Add(target.Kind, target.Pos, target.Dir, target.Kind == Belt ? cost : All[target.Kind].Cost);
+            var built = Add(target.Kind, target.Pos, target.Dir);
+            if (built.Kind == Belt) built.Paid = cost;
             foreach (var w in links)
                 Manual.Add(new(w.A == target.Old ? built : w.A, w.B == target.Old ? built : w.B));
             if (target.Old is Conveyor belt)
             {
                 if (built is Conveyor upgraded)
                 {
+                    for (int i = 0; i < Stock.Length; i++)
+                        Stock[i] = Math.Min(Limit(i), Stock[i] + belt.Paid[i]);
                     upgraded.Dir = belt.Dir;
                     upgraded.Item = belt.Item;
                     upgraded.Progress = belt.Progress;
+                    upgraded.Input = belt.Input;
                 }
                 else if (belt.Item >= 0)
                     built.Trapped = (belt.Item, belt.Dir);

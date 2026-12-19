@@ -8,10 +8,10 @@ using static CryoSector.Logic.Ore;
 public partial class Sector
 {
     static readonly Kind[][] Groups = [
-        [Belt,Fast,Cross,Split,Router,Filter,Sorter,Unloader],
+        [Belt,Fast,Cross,Split,Router,Filter,Sorter],
         [Cannon,Scatter,Rapid,Flame,Laser,Mortar,Missile,CopperWall,IronWall,BronzeWall],
         [Kind.Buffer,Small,Medium,Large],[Drill1,Drill2,Drill3,Furnace],
-        [Pole,Solar,Burner,Wind,Geo,Battery,Bank]];
+        [Pole,Solar,Burner,Wind,Geo,Battery,Bank,Mender]];
     static readonly string[] Tasks = ["Пролетите 5 клеток (WASD) и нажмите Alt","4 · Поставьте бур I на медь рядом с ядром",
         "1 · Проведите конвейер от бура к ядру","2 · Установите базовую турель",
         "Подайте 10 меди на турель по ленте","Заполните ещё одну базовую турель"];
@@ -94,23 +94,23 @@ public partial class Sector
     {
         var info = All[k];
         Origin(Godot.Vector2.Zero);
-        Box(945, 669, 493, 165 + 35 * info.Cost.Count(c => c > 0));
+        Box(945, 669, 493, 165 + 35 * Math.Max(1, info.Cost.Count(c => c > 0)));
         Text(info.Name, 965, 689, 30, Teal);
         string desc = k switch
         {
-            Belt or Fast => k == Fast ? "12 клеток/с · Shift вся линия" : "8 клеток/с · колесо поворачивает",
+            Belt or Fast => k == Fast ? "6 клеток/с · Shift вся линия" : "4 клетки/с · колесо поворачивает",
             Cross => "Два независимых прямых потока",
             Split => "Прямо и направо по долям",
             Router => "По очереди на свободные ленты",
             Filter => "По списку прямо или направо",
             Sorter => "Три выхода по типу груза",
-            Unloader => "Со склада на ленту по стрелке",
             >= Cannon and <= Missile => $"Огонь до {info.Range} кл. · нужны припасы",
             >= CopperWall and <= BronzeWall => "Задерживает противников",
             Kind.Buffer => "Один ресурс · автовыгрузка",
             >= Small and <= Large => "Увеличивает запас базы",
             >= Drill1 and <= Drill3 => "Ставится на руду · выход на ленту",
             Furnace => "Медь + олово → бронза",
+            Mender => $"Радиус {info.Range} кл. · {RepairStation.Rate} HP/с · по одной цели",
             Pole => "Связь 10 кл. · авто 4 кл. · 8 мест",
             Geo => "180 Вт · только на разломе",
             Solar => "До 20 Вт · зависит от погоды",
@@ -120,7 +120,7 @@ public partial class Sector
         };
         Text(desc, 965, 735, 24);
         Text($"{info.Size}×{info.Size}    {info.Life} HP    {info.Watts} Вт", 965, 773, 23, Muted);
-        Prices(k == Belt && steel && game.Stock[Iron] > 0 ? Price(0, 1) : info.Cost, 965, 816);
+        Prices(k == Belt && steel && game.Stock[Iron] > 0 ? Price(iron: 1) : info.Cost, 965, 816);
     }
     void Prices(int[] costs, int x, int y)
     {
@@ -156,7 +156,22 @@ public partial class Sector
             selected = null;
             return;
         }
-        Text($"{b.Hp:0} / {b.Info.Life} HP     {b.Info.Watts} Вт", 1462, 150, 24, Muted);
+        Text($"{b.Hp:0} / {b.Info.Life} HP     {b.Demand * b.Efficiency:0.#} Вт", 1462, 150, 24, Muted);
+        if (b is RepairStation station)
+        {
+            Text($"Радиус {b.Info.Range} кл.   ·   До {b.Info.Watts} Вт", 1462, 204);
+            Text($"Скорость   {station.Speed:0.#} / {RepairStation.Rate} HP/с", 1462, 248);
+            if (station.Target is { } target)
+            {
+                Text(station.Efficiency > 0 ? "Ремонт" : "Нет питания", 1462, 318, 26,
+                    station.Efficiency > 0 ? Teal : Danger);
+                Text(target.Info.Name, 1462, 366);
+                Text($"{target.Hp:0} / {target.Info.Life} HP", 1462, 410, 24, Muted);
+                Bar(new(1462, 454), 420, target.Hp / target.Info.Life, Teal);
+            }
+            else Text("Нет повреждений в радиусе", 1462, 318, 24, Muted);
+            return;
+        }
         if (b.Source && Button("Протянуть провод  ·  до 10 клеток", 1462, 190, 420))
         {
             source = b;
@@ -173,7 +188,7 @@ public partial class Sector
             if (Math.Abs(grid.Change) > .001)
                 Text($"До предела {Math.Abs((grid.Change > 0 ? grid.Max - grid.Charge : grid.Charge) / grid.Change):0} с", 1462, 329, 24);
             Text("Нажмите, чтобы поднять приоритет", 1462, 376, 23, Muted);
-            string[] groups = ["Оборона", "Добыча", "Плавка"];
+            string[] groups = ["Оборона и ремонт", "Добыча", "Плавка"];
             for (int i = 0; i < 3; i++)
             {
                 int g = game.Priority[i];
@@ -198,7 +213,7 @@ public partial class Sector
                     _ => -1
                 };
         }
-        else if (b.Kind is Filter or Sorter or Kind.Buffer or Unloader)
+        else if (b.Kind is Filter or Sorter or Kind.Buffer)
         {
             bool filter = b.Kind == Filter, sort = b.Kind == Sorter;
             string[] routes = ["прямо", "вправо", "—", "влево"];
@@ -264,8 +279,8 @@ public partial class Sector
             }
             if (b.Kind < Drill3)
             {
-                var upgrade = new Plan(b.Kind + 1, b.Pos, 0, false, b, null);
-                Prices(game.Cost(upgrade), 1462, 437);
+                var upgrade = new Plan(b.Kind + 1, b.Pos, 0, b, null);
+                Prices(upgrade.Cost, 1462, 437);
                 if (Button("Улучшить на месте", 1462, 374, 420))
                     game.Order(upgrade.Kind, b.Pos);
             }
@@ -293,7 +308,7 @@ public partial class Sector
         interactive = true;
         DrawRect(new Rect2(0, 0, 1920, 1080), Rgb(3, 10, 20, 176));
         AtPanel("Dialog", 572, 212);
-        string title = game.Lost ? "Ядро разрушено" : game.Won ? "Победа" : settings ? "Настройки" : confirm ? "Ремонт" : "Пауза";
+        string title = game.Lost ? "Ядро разрушено" : game.Won ? "Победа" : settings ? "Настройки" : "Пауза";
         Text(title, 626, 262, 50, game.Lost ? Danger : Teal);
         if (game.Lost || game.Won)
         {
@@ -311,31 +326,6 @@ public partial class Sector
             SettingsRows(new(625, 348, 655, 320));
             if (Button("Назад", 625, 732, 660, 68))
             { EndSettings(); settings = false; }
-        }
-        else if (confirm)
-        {
-            var cost = Session.RepairPrice(repair);
-            Text($"Построек {repair.Count}    Время {repair.Sum(b => b.Info.Life - b.Hp) / 50:0.0} с", 626, 340);
-            Prices(cost, 626, 399);
-            if (Button("Подтвердить", 626, 730, 310, 68))
-            {
-                if (game.Repair(repair))
-                {
-                    repair.Clear();
-                    confirm = false;
-                }
-                else
-                    game.Tell("Недостаточно ресурсов или занят робот");
-            }
-            if (Button("Отмена", 966, 730, 310, 68))
-            {
-                repair.Clear();
-                confirm = false;
-            }
-            if (!game.CanPay(cost))
-                Text("Не хватает материалов", 626, 658, 25, Danger);
-            else if (game.RepairBusy)
-                Text("Дождитесь конца текущего ремонта", 626, 658, 25, Amber);
         }
         else
         {

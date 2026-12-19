@@ -66,6 +66,7 @@ public partial class Main : MenuView
     }
     private void TitleArt()
     {
+        float phase = Godot.Time.GetTicksMsec() % 1000 / 1000f;
         for (int y = -1; y < 12; y++)
             for (int x = -1; x < 21; x++)
             {
@@ -73,9 +74,9 @@ public partial class Main : MenuView
                 var p = new System.Numerics.Vector2(x * 96, y * 96);
                 Sprite((x + y < 10 || x - y > 16 ? "rock" : "ice") + v, p, 96);
                 if (x == 10 && y >= 2 && y <= 4)
-                    Sprite("Belt", p, 96, 90);
+                    Track(Kind.Belt, p, 96, 1, 1, phase * 4);
                 if (y == 5 && x >= 10 && x <= 12)
-                    Sprite("Fast", p, 96);
+                    Track(Kind.Fast, p, 96, 0, x == 10 ? 2 : 1, phase * 6);
                 if (y == 8 && x > 8 && x < 19)
                     Sprite("IronWall", p, 96);
             }

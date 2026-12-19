@@ -160,6 +160,18 @@ public abstract partial class GameView : Control
         }
         return texture;
     }
+    protected void Track(Kind kind, V center, float size, int direction, int mask, float phase, Color? tint = null)
+    {
+        const int frames = 24, tile = 48;
+        // Two chevrons per cell, one pixel of travel per atlas frame.
+        int frame = (int)(phase * tile) % frames;
+        var atlas = Texture(kind == Kind.Fast ? "FastTrack" : "BeltTrack");
+        var source = new Rect2(frame * tile, (Math.Max(1, mask) - 1) * tile, tile, tile);
+        DrawSetTransform(origin + G(center), direction * Mathf.Pi / 2);
+        DrawTextureRectRegion(atlas, new Rect2(-size / 2, -size / 2, size, size), source, tint);
+        DrawSetTransform(origin);
+    }
+
     protected void Sprite(string id, V center, float size, float angle = 0, Color? tint = null)
     {
         var texture = Texture(id);

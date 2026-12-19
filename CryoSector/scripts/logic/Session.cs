@@ -13,6 +13,8 @@ public partial class Session
     public readonly string[] Map = File.ReadAllLines(PathOf("level1.txt"));
     public readonly Cell Spawn;
     public readonly List<Building> Buildings = [];
+    readonly List<RepairStation> stations = [];
+    public IReadOnlyList<RepairStation> Stations => stations;
     readonly Building?[,] grid = new Building[Size, Size];
     public Building? Core
     {
@@ -82,26 +84,27 @@ public partial class Session
     {
         if (Core != null || !Valid(Hub, pos))
             return false;
-        Core = Add(Hub, pos, 0, Price());
+        Core = Add(Hub, pos, 0);
         Robot = Core.Center;
         Lesson = 0;
         Paths();
         return true;
     }
-    Building Add(Kind kind, Cell pos, int dir, int[] cost)
+    Building Add(Kind kind, Cell pos, int dir)
     {
         Building b = kind switch
         {
             >= Drill1 and <= Drill3 => new Drill(kind, pos, this),
             Belt or Fast => new Conveyor(kind, pos),
             Furnace => new Smelter(pos),
+            Mender => new RepairStation(pos),
             >= CopperWall and <= BronzeWall => new Wall(kind, pos),
             >= Cannon and <= Missile => Turret.Create(kind, pos),
             _ => new Building(kind, pos)
         };
         b.Dir = dir;
-        b.Paid = cost;
         Buildings.Add(b);
+        if (b is RepairStation station) stations.Add(station);
         foreach (var c in pos.Area(b.Info.Size))
             grid[c.X, c.Y] = b;
         if (b.Storage)
@@ -116,7 +119,9 @@ public partial class Session
             return;
         foreach (var c in b.Pos.Area(b.Info.Size))
             grid[c.X, c.Y] = null;
-        RefundRepair(b);
+        foreach (var station in stations)
+            if (station.Target == b) station.ClearTarget();
+        if (b is RepairStation removed) stations.Remove(removed);
         Plans.RemoveAll(p => p.Old == b);
         if (b.Storage)
             Recount();
@@ -147,8 +152,8 @@ public partial class Session
             Robot = Vector2.Clamp(Robot + Vector2.Normalize(move) * 8 * Dt, new(.5f), new(Size - .5f));
             Distance += Vector2.Distance(start, Robot);
         }
-        Work(move != default);
-        if (repairs.Count == 0 && Mining is Cell p)
+        Work();
+        if (Mining is Cell p)
         {
             int r = Symbols.IndexOf(Tile(p));
             if (r < 0 || At(p) != null)
@@ -169,14 +174,16 @@ public partial class Session
         }
         float weather = Sky == 4 ? 1 : Sky == 3 ? .4f : 0;
         Snow += Math.Clamp(weather - Snow, -Dt / 3, Dt / 3);
+        foreach (var station in stations) station.Acquire(Buildings);
         Power();
+        foreach (var station in stations) station.Restore();
         Transport();
         if (training)
         {
             bool done = Lesson switch
             {
                 0 => Distance >= 5 && Returned,
-                1 => Buildings.Any(b => b.Kind == Drill1 && b.Pos.Area(2).Any(c => Tile(c) == 'M')),
+                1 => Buildings.OfType<Drill>().Any(d => d.Streams.Any(stream => stream.Resource == Copper)),
                 2 => Delivered,
                 3 => Buildings.Any(b => b.Kind == Cannon),
                 _ => Buildings.OfType<Turret>().Count(t => t.Kind == Cannon && t.Ammo.Count(a => a == Copper) >= 10) >= Lesson - 3

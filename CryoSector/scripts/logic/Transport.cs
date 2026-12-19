@@ -14,13 +14,14 @@ public class Building(Kind kind, Cell pos)
     public float Hp = All[kind].Life;
     public int Dir;
     public int[] Paid = All[kind].Cost;
+    public virtual int Demand => Info.Watts;
     public int[] Bin = new int[8];
     public bool Storage => Kind == Hub || Kind is >= Small and <= Large;
     public bool Source => Kind == Hub || Kind is >= Pole and <= Geo;
     public bool Electric => Info.Watts > 0 || Kind == Hub || Kind >= Pole;
     public double Efficiency = 1, Energy, Rotation;
     public bool Routing;
-    public int Select = kind == Unloader ? 0 : -1;
+    public int Select = -1;
     public int Input;
     public int Cursor, Share = 50, Ratio;
     public int[] Routes = Enumerable.Repeat(-1, 8).ToArray();
@@ -35,9 +36,6 @@ public class Building(Kind kind, Cell pos)
             if (r >= 0 && s.Output(this, r))
                 Bin[r]--;
         }
-        if (Kind == Kind.Unloader && s.At(Pos.Next(Dir + 2))?.Storage == true && s.Stock[Select] > 0 &&
-            s.Send(Pos.Next(Dir), Dir, Select))
-            s.Stock[Select]--;
         if (Trapped is { } t && s.Send(Pos.Next(t.Dir), t.Dir, t.Item))
             Trapped = null;
     }
@@ -46,6 +44,8 @@ public class Building(Kind kind, Cell pos)
 public class Conveyor(Kind kind, Cell pos) : Building(kind, pos)
 {
     public int Item = -1, Progress, Attempt;
+    public int Speed => Kind == Kind.Fast ? 6 : 4;
+    public bool AcceptsFrom(int direction) => Dir != ((direction + 2) & 3);
 }
 
 public class Drill : Building
@@ -96,14 +96,21 @@ public class Smelter(Cell pos) : Building(Furnace, pos)
 public partial class Session
 {
     // Лента запоминает выход при установке. Заполненность не влияет на выбор.
-    public int FirstOutput(Cell pos, int preferred)
+    public int FirstOutput(Cell pos, int preferred, Cell? previous = null)
     {
         for (int i = 0; i < 4; i++)
         {
             int d = (preferred + i) % 4;
-            var target = At(pos.Next(d));
+            var next = pos.Next(d);
+            if (next == previous) continue;
+            var target = At(next);
             if (target == null) continue;
-            if (target is Conveyor belt && belt.Dir != (d + 2) % 4) return d;
+            if (target is Conveyor belt && belt.AcceptsFrom(d))
+            {
+                // Do not divert the end of a dragged line into a parallel lane.
+                if (previous != null && d != preferred && belt.Dir == preferred) continue;
+                return d;
+            }
             if (target.Storage || target is Turret || target.Kind is Kind.Buffer or Furnace or Burner or Cross or Router) return d;
             if ((target.Kind is Filter or Split or Sorter) && target.Dir == d) return d;
         }
@@ -122,7 +129,7 @@ public partial class Session
             if (b.Kind == Wind)
                 b.Rotation = (b.Rotation + Sky * 1.5) % 360;
             if (b is Conveyor c && c.Item >= 0)
-                c.Progress = Math.Min(Rate, c.Progress + (c.Kind == Fast ? 12 : 8));
+                c.Progress = Math.Min(Rate, c.Progress + c.Speed);
         }
         int count = Buildings.Count;
         for (int i = 0; i < count; i++)
@@ -153,7 +160,7 @@ public partial class Session
             foreach (var p in b.Pos.Area(b.Info.Size))
             {
                 var next = p.Next(d);
-                if (At(next) is Conveyor c && c.Dir == d)
+                if (At(next) is Conveyor c && c.AcceptsFrom(d))
                     exits[n++] = (next, d);
             }
         if (n == 0)
@@ -183,20 +190,20 @@ public partial class Session
             return false;
         if (b.Storage)
         {
-            if (!Deposit(r))
-                return false;
+            // A full training stock must not prevent demonstrating a working line.
             if (b == Core && r == Copper)
                 Delivered = true;
-            return true;
+            return Deposit(r);
         }
         if (b is Conveyor c)
         {
-            if (c.Dir == (dir + 2) % 4)
+            if (!c.AcceptsFrom(dir))
                 return false;
             Advance(c, depth);
             if (c.Item >= 0)
                 return false;
             c.Item = r;
+            c.Input = dir;
             return true;
         }
         if (b is Turret t)

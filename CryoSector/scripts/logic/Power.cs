@@ -14,11 +14,11 @@ public class Grid
     public List<Building> Nodes = [];
     public double Demand, Output, Charge, Max, Change;
     public double[] Fractions = new double[3];
-    static int Group(Building b) => b.Kind == Laser ? 0 : b is Drill ? 1 : 2;
+    static int Group(Building b) => b.Kind is Laser or Mender ? 0 : b is Drill ? 1 : 2;
     static int Capacity(Building b) => b.Kind == Bank ? 20000 : b.Kind == Battery ? 5000 : 0;
     public void Update(int sky, int[] priority)
     {
-        Demand = Nodes.Sum(b => b.Info.Watts);
+        Demand = Nodes.Sum(b => b.Demand);
         Output = Nodes.Sum(b => b.Kind switch
         {
             Hub => 30,
@@ -71,13 +71,13 @@ public class Grid
         double available = Output - Change;
         foreach (int group in priority)
         {
-            double watts = Nodes.Where(b => Group(b) == group).Sum(b => b.Info.Watts);
+            double watts = Nodes.Where(b => Group(b) == group).Sum(b => b.Demand);
             Fractions[group] = watts == 0 ? 1 : Math.Clamp(available / watts, 0, 1);
             available -= watts * Fractions[group];
         }
         foreach (var b in Nodes)
         if (b.Info.Watts > 0)
-            b.Efficiency = Fractions[Group(b)];
+            b.Efficiency = b.Demand == 0 ? 1 : Fractions[Group(b)];
     }
 }
 public partial class Session

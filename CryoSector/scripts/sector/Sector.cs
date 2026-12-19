@@ -40,6 +40,7 @@ public partial class Sector : GameView
         if (!Area("Dialog").HasArea()) throw new InvalidOperationException("Missing landing pause dialog");
         if (Land(new Cell(50, 2)) || !Land(new Cell(50, 85)) || game.Core?.Hp != 2000)
             throw new InvalidOperationException("Landing smoke test failed");
+        CheckConveyors();
         string[] panels = ["Header", "Status", "Minimap", "Palette", "Footer", "Training"];
         CheckBounds(panels.Select(Area).ToArray(), new Rect2(0, 0, 1920, 1080), .10f);
         var buttons = Enumerable.Range(1, Groups.Length)
@@ -62,12 +63,11 @@ public partial class Sector : GameView
         Play("build");
         return true;
     }
-    readonly List<Building> repair = [];
     Building? selected, source;
     Kind? tool;
     int category = -1, lastCategory, dir;
     bool manualDirection;
-    bool follow = true, paused, menu, settings, steel, confirm, blocked, painting;
+    bool follow = true, paused, menu, settings, steel, blocked, painting;
     float zoom = 1, elapsed, edge, returnTime;
     Vector2 camera = new(50), lastMouse;
     Cell cursor, last;
@@ -78,7 +78,7 @@ public partial class Sector : GameView
     Vector2 projectionCenter;
     float pixelsPerCell;
     Vector2 ScreenAt(Vector2 p) => projectionCenter + (p - camera) * pixelsPerCell;
-    bool Overlay => menu || confirm || settings || game.Lost || game.Won;
+    bool Overlay => menu || settings || game.Lost || game.Won;
 
     bool wasLanding;
     protected override void UpdateGame(float dt)
@@ -88,11 +88,6 @@ public partial class Sector : GameView
         if (!Busy && !game.Lost && !game.Won && Hit(Key.Escape))
         {
             if (settings) { EndSettings(); settings = false; }
-            else if (confirm)
-            {
-                confirm = false;
-                repair.Clear();
-            }
             else
                 menu = !menu;
         }
@@ -115,13 +110,7 @@ public partial class Sector : GameView
         }
         if (blocked)
             painting = false;
-        repair.RemoveAll(b => !game.Buildings.Contains(b));
-        if (!Hold)
-        {
-            painting = false;
-            if (repair.Count > 0 && !Overlay)
-                confirm = true;
-        }
+        if (!Hold) painting = false;
         if (live && !Landing && !paused && !Overlay)
         {
             elapsed += dt;
@@ -214,6 +203,7 @@ public partial class Sector : GameView
             if (Held(Key.Ctrl) && category >= 0)
             {
                 var list = Groups[category];
+                manualDirection = false;
                 tool = list[(Array.IndexOf(list, tool ?? Hub) + wheel + list.Length) % list.Length];
             }
             else
@@ -255,10 +245,12 @@ public partial class Sector : GameView
     {
         category = i;
         tool = Groups[i][0];
+        manualDirection = false;
         selected = null;
         source = null;
     }
     int Facing(Cell p) => !manualDirection && tool is (Belt or Fast) && game.At(p) == null ? game.FirstOutput(p, dir) : dir;
+    Cell? strokeEnd;
     void Build()
     {
         if (!Hold)
@@ -266,6 +258,7 @@ public partial class Sector : GameView
         if (Click)
         {
             painting = true;
+            strokeEnd = null;
             last = cursor;
             Paint(cursor);
         }
@@ -273,22 +266,20 @@ public partial class Sector : GameView
             return;
         while (last != cursor)
         {
-            last = last.Next(last.X != cursor.X ? last.X < cursor.X ? 0 : 2 : last.Y < cursor.Y ? 1 : 3);
-            Paint(last);
+            int step = last.X != cursor.X ? last.X < cursor.X ? 0 : 2 : last.Y < cursor.Y ? 1 : 3;
+            last = last.Next(step);
+            Paint(last, step);
         }
     }
-    void Paint(Cell p)
+    void Paint(Cell p, int step = -1)
     {
+        Cell? previous = strokeEnd;
+        strokeEnd = null;
         var b = game.At(p);
         if (Held(Key.R))
         {
             if (game.Plans.RemoveAll(q => q.Covers(p)) == 0 && b != null)
                 game.Remove(b, true);
-        }
-        else if (Held(Key.F))
-        {
-            if (b != null && b.Hp < b.Info.Life && !repair.Contains(b))
-                repair.Add(b);
         }
         else if (source != null)
         {
@@ -313,8 +304,24 @@ public partial class Sector : GameView
         {
             if (k == Fast && b is Conveyor && Held(Key.Shift))
                 game.UpgradeLine(b);
+            else if (k is Belt or Fast && !manualDirection)
+            {
+                // Only bend the last new segment of this stroke, never an existing line.
+                int facing = step < 0 ? Facing(p) : b != null ? step : game.FirstOutput(p, step, previous);
+                if (!game.Order(k, p, facing, steel: steel)) return;
+                if (previous is Cell tail && step >= 0)
+                {
+                    if (game.At(tail) is Conveyor belt) belt.Dir = step;
+                    else
+                    {
+                        int index = game.Plans.FindIndex(q => q.Pos == tail && q.Kind is Belt or Fast);
+                        if (index >= 0) game.Plans[index] = game.Plans[index] with { Dir = step };
+                    }
+                }
+                if (b == null) strokeEnd = p;
+            }
             else
-                game.Order(k, p, Facing(p), steel);
+                game.Order(k, p, Facing(p), steel: steel);
         }
         else if (Click)
         {

@@ -41,7 +41,12 @@ public partial class Sector
                 var bounds = new Rect2(p - Godot.Vector2.One * z / 2, Godot.Vector2.One * z);
                 terrain.DrawTextureRect(Texture((tile == '#' ? "rock" : "ice") + v), bounds.Grow(.225f), false);
                 int ore = Ore.Symbols.IndexOf(tile);
-                if (ore >= 0) terrain.DrawTextureRect(Texture("vein" + ore), bounds, false);
+                if (ore >= 0)
+                {
+                    int variant = ((x * 37) ^ (y * 53) ^ (x * y >> 2)) & 3;
+                    string id = "vein" + ore + (variant == 0 ? "" : "_" + variant);
+                    terrain.DrawTextureRect(Texture(id), bounds, false);
+                }
                 if (tile == 'R') terrain.DrawTextureRect(Texture("rift"), bounds, false);
                 if (lastView.Grid) terrain.DrawRect(bounds.Grow(-.5f), Rgb(12, 42, 61, 38), false, 1);
             }
@@ -73,11 +78,14 @@ public partial class Sector
             Line(a, b, 5, Panel);
             Line(a, b, 2, Amber);
         }
+        float fraction = elapsed / Session.Dt;
         foreach (var b in game.Buildings)
         {
             var p = ScreenAt(b.Center);
             float size = z * b.Info.Size;
-            if (b is Drill or Turret || b.Kind == Wind)
+            if (b is Conveyor belt)
+                DrawBelt(belt, p, z, fraction);
+            else if (b is Drill or Turret || b.Kind == Wind)
             {
                 Sprite(b is Turret ? "mount" : "drillBase", p, size);
                 float angle = b is Turret t ? t.Angle : (float)b.Rotation;
@@ -85,8 +93,6 @@ public partial class Sector
             }
             else
                 Sprite(b.Kind.ToString(), p, size, b.Dir * 90);
-            if (b is Conveyor c && c.Item >= 0)
-                Sprite("ore" + c.Item, p + (c.Pos.Next(c.Dir).Center - c.Pos.Center) * z * (c.Progress / 24f - .5f), z * .65f);
             if (b.Kind == Kind.Buffer && Array.FindIndex(b.Bin, n => n > 0) is int r && r >= 0)
             {
                 Sprite("ore" + r, p, z);
@@ -102,15 +108,36 @@ public partial class Sector
                 Fill(top, new(Measure(mark, 22).X + 6, 21), Panel);
                 Text(mark, top.X + 2, top.Y, 22, b.Efficiency == 0 ? Danger : Amber);
             }
-            if (b == selected || repair.Contains(b))
+            if (b == selected)
             {
                 Outline(new(top.X, top.Y, size, size), 3, Teal);
                 if (b.Info.Range > 0)
                     Ring(p, b.Info.Range * z, Teal);
             }
         }
+        DrawCargo(z, fraction);
+        foreach (var station in game.Stations)
+        {
+            if (station.Target is not { } target || station.Efficiency <= 0) continue;
+            var a = ScreenAt(station.Center);
+            var b = ScreenAt(target.Center);
+            float phase = ((game.Ticks % Session.Rate) + fraction) / Session.Rate;
+            Line(a, b, z * .11f, WithAlpha(Teal, .32f));
+            Line(a, b, z * .035f, Teal);
+            Disc(Vector2.Lerp(a, b, phase), z * .075f, White);
+            Ring(b, z * (.22f + phase * .35f), WithAlpha(Teal, 1 - phase));
+        }
+        plannedBelts.Clear();
         foreach (var q in game.Plans)
-            Sprite(q.Kind.ToString(), ScreenAt(q.Center), z * All[q.Kind].Size, q.Dir * 90, WithAlpha(q.Active ? Colors.White : Amber, .54f));
+            if (q.Kind is Belt or Fast) plannedBelts[q.Pos] = q.Old?.Dir ?? q.Dir;
+        foreach (var q in game.Plans)
+        {
+            var tint = WithAlpha(q.Active ? Colors.White : Amber, .54f);
+            if (plannedBelts.TryGetValue(q.Pos, out int direction))
+                Track(q.Kind, ScreenAt(q.Center), z, direction, Connections(q.Pos, direction, true), 0, tint);
+            else
+                Sprite(q.Kind.ToString(), ScreenAt(q.Center), z * All[q.Kind].Size, q.Dir * 90, tint);
+        }
         if (!blocked && tool is Kind kind)
             Ghost(kind, cursor);
         if (source != null)
@@ -156,7 +183,11 @@ public partial class Sector
         var center = ScreenAt(p.Center + new Vector2((size - 1) * .5f));
         bool cross = game.At(p) is Conveyor c && (k == Belt || k == Fast && c.Kind == Fast) && c.Dir % 2 != dir % 2;
         var color = game.Valid(cross ? Cross : k, p) ? Teal : Danger;
-        Sprite((cross ? Cross : k).ToString(), center, size * CellScale, Facing(p) * 90, WithAlpha(color, .8f));
+        int facing = Facing(p);
+        if (!cross && k is Belt or Fast)
+            Track(k, center, CellScale, facing, Connections(p, facing, true), 0, WithAlpha(color, .8f));
+        else
+            Sprite((cross ? Cross : k).ToString(), center, size * CellScale, facing * 90, WithAlpha(color, .8f));
         Outline(new(center.X - size * CellScale / 2, center.Y - size * CellScale / 2, size * CellScale, size * CellScale), 2, color);
         if (All[k].Range > 0)
             Ring(center, All[k].Range * CellScale, color);

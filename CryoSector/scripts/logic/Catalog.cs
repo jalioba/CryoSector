@@ -29,10 +29,10 @@ public static class Ore
 
 public enum Kind
 {
-    Hub, Belt, Fast, Cross, Split, Router, Filter, Sorter, Unloader,
+    Hub, Belt, Fast, Cross, Split, Router, Filter, Sorter,
     Cannon, Scatter, Rapid, Flame, Laser, Mortar, Missile, CopperWall, IronWall, BronzeWall,
     Buffer, Small, Medium, Large, Drill1, Drill2, Drill3, Furnace,
-    Pole, Solar, Burner, Wind, Geo, Battery, Bank
+    Pole, Solar, Burner, Wind, Geo, Battery, Bank, Mender
 }
 
 public record Spec(string Name, int Size, int Life, int[] Cost, int Watts = 0, int Capacity = 0, int Range = 0);
@@ -48,7 +48,7 @@ public static class Catalog
     public static readonly string[] Skies = ["Штиль", "Ветер", "Облачно", "Снегопад", "Метель"];
     public static readonly Dictionary<Kind, Spec> All = new()
     {
-        [Hub] = new("Ядро", 3, 2000, Price(), 0, 400),
+        [Hub] = new("Ядро", 3, 2000, Price(), 0, 480),
         [Belt] = new("Конвейер I", 1, 40, Price(1)),
         [Fast] = new("Конвейер II", 1, 70, Price(aluminum: 1)),
         [Cross] = new("Перекрёсток", 1, 60, Price(2)),
@@ -56,7 +56,6 @@ public static class Catalog
         [Router] = new("Распределитель", 1, 90, Price(4, 2)),
         [Filter] = new("Фильтр", 1, 80, Price(3, 2)),
         [Sorter] = new("Сортировщик", 1, 100, Price(5, 3, tin: 1)),
-        [Unloader] = new("Разгрузчик", 1, 90, Price(4, 3)),
         [Cannon] = new("Базовая", 1, 200, Price(20), Range: 5),
         [Scatter] = new("Дробовая", 2, 350, Price(30, 10), Range: 4),
         [Rapid] = new("Пулемётная", 2, 400, Price(35, 15), Range: 6),
@@ -81,6 +80,7 @@ public static class Catalog
         [Wind] = new("Ветрогенератор", 3, 300, Price(20, 15, aluminum: 8)),
         [Geo] = new("Геотермальный", 3, 650, Price(40, 30, 12, 12)),
         [Battery] = new("Аккумулятор", 2, 250, Price(15, 10)),
+        [Mender] = new("Ремонтник", 2, 250, Price(20, 10), 15, Range: 6),
         [Bank] = new("Большая батарея", 3, 600, Price(40, 25, 6, 6))
     };
 }
