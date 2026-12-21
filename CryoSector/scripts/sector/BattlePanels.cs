@@ -88,10 +88,7 @@ public partial class Sector
             var button = GetNode<Button>("BattleLayout/Palette/Category" + (i + 1));
             var r = button.GetRect();
             if (Button("", r.Position.X, r.Position.Y, r.Size.X, r.Size.Y, category == i))
-            {
-                if (category == i) { TogglePalette(); tool = null; }
-                else Choose(i);
-            }
+                Choose(i);
             Sprite(Groups[i][0].ToString(), N(r.GetCenter()) + new System.Numerics.Vector2(6, 0), 33);
             Text((i + 1).ToString(), r.Position.X + 4, r.Position.Y + 5, 18, category == i ? Teal : Muted);
             if (interactive && Over(r)) label = button.Text;
@@ -102,20 +99,22 @@ public partial class Sector
             return;
         }
         var group = Groups[category];
+        int columns = category == 0 ? 4 : 5;
+        int pitch = 290 / columns;
         Kind? hint = null;
         for (int i = 0; i < group.Length; i++)
         {
-            int x = 6 + i % 5 * 58, y = 44 + i / 5 * 58;
+            int x = 6 + i % columns * pitch, y = 44 + i / columns * 58;
             var k = group[i];
-            if (Button("", x, y, 56, 56, tool == k))
+            if (Button("", x, y, pitch - 2, 56, tool == k))
             {
                 tool = k;
                 manualDirection = false;
                 selected = null;
                 source = null;
             }
-            Sprite(k.ToString(), new(x + 28, y + 28), 43);
-            if (interactive && Over(x, y, 56, 56)) hint = k;
+            Sprite(k.ToString(), new(x + pitch / 2 - 1, y + 28), 43);
+            if (interactive && Over(x, y, pitch - 2, 56)) hint = k;
         }
         var current = GetNode<Button>("BattleLayout/Palette/Category" + (category + 1));
         Text(label ?? current.Text, 12, 14, 21, Teal);

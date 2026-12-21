@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://rtl2gcevos7a"
-path="res://.godot/imported/Sorter.png-111436584839c120d000b1bb6468a217.ctex"
+uid="uid://b5uhn7xr6v65j"
+path="res://.godot/imported/cliffs.png-e148e6956e282f56ed974cd2141688e5.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/sector/sprites/Sorter.png"
-dest_files=["res://.godot/imported/Sorter.png-111436584839c120d000b1bb6468a217.ctex"]
+source_file="res://assets/sector/sprites/cliffs.png"
+dest_files=["res://.godot/imported/cliffs.png-e148e6956e282f56ed974cd2141688e5.ctex"]
 
 [params]
 

@@ -29,15 +29,15 @@ public static class Ore
 
 public enum Kind
 {
-    Hub, Belt, Fast, Cross, Split, Router, Filter, Sorter,
+    Hub, Belt, Fast, Cross, Router, Selector, Overflow, Underflow, Bridge,
     Cannon, Scatter, Rapid, Flame, Laser, Mortar, Missile, CopperWall, IronWall, BronzeWall,
-    Buffer, Small, Medium, Large, Drill1, Drill2, Drill3, Furnace,
+    Drill1, Drill2, Drill3, Furnace,
     Pole, Solar, Burner, Wind, Geo, Battery, Bank, Mender
 }
 
-public record Spec(string Name, int Size, int Life, int[] Cost, int Watts = 0, int Capacity = 0, int Range = 0);
+public record Spec(string Name, int Size, int Life, int[] Cost, int Watts = 0, int Range = 0);
 public record Wave(int Crawlers, int Swarm, double Delay);
-public record Balance(int Preparation, int Interval, int CoreRadius, int BuildRadius, double[] Values, int[][] Weather);
+public record Balance(int Preparation, int Interval, int CoreRadius, float BuildRadius, double[] Values, int[][] Weather);
 
 public static class Catalog
 {
@@ -48,14 +48,15 @@ public static class Catalog
     public static readonly string[] Skies = ["Штиль", "Ветер", "Облачно", "Снегопад", "Метель"];
     public static readonly Dictionary<Kind, Spec> All = new()
     {
-        [Hub] = new("Ядро", 3, 2000, Price(), 0, 480),
+        [Hub] = new("Ядро", 3, 2000, Price()),
         [Belt] = new("Конвейер I", 1, 40, Price(1)),
         [Fast] = new("Конвейер II", 1, 70, Price(aluminum: 1)),
         [Cross] = new("Перекрёсток", 1, 60, Price(2)),
-        [Split] = new("Разветвитель", 1, 70, Price(3)),
-        [Router] = new("Распределитель", 1, 90, Price(4, 2)),
-        [Filter] = new("Фильтр", 1, 80, Price(3, 2)),
-        [Sorter] = new("Сортировщик", 1, 100, Price(5, 3, tin: 1)),
+        [Selector] = new("Сортировщик", 1, 90, Price(4, 2)),
+        [Overflow] = new("Избыточный затвор", 1, 80, Price(3, 2)),
+        [Underflow] = new("Избыточный шлюз", 1, 80, Price(3, 2)),
+        [Bridge] = new("Мостовой конвейер", 1, 100, Price(5, 3), Range: 6),
+        [Router] = new("Маршрутизатор", 1, 90, Price(4, 2)),
         [Cannon] = new("Базовая", 1, 200, Price(20), Range: 5),
         [Scatter] = new("Дробовая", 2, 350, Price(30, 10), Range: 4),
         [Rapid] = new("Пулемётная", 2, 400, Price(35, 15), Range: 6),
@@ -66,10 +67,6 @@ public static class Catalog
         [CopperWall] = new("Медная стена", 1, 300, Price(4)),
         [IronWall] = new("Железная стена", 1, 450, Price(0, 4)),
         [BronzeWall] = new("Бронзовая стена", 1, 500, Price(bronze: 2)),
-        [Kind.Buffer] = new("Буфер", 2, 200, Price(12, 5), 0, 200),
-        [Small] = new("Малый склад", 2, 250, Price(20, 10), 0, 100),
-        [Medium] = new("Средний склад", 3, 500, Price(40, 20, 4), 0, 250),
-        [Large] = new("Большой склад", 4, 900, Price(70, 40, 12), 0, 500),
         [Drill1] = new("Бур I", 2, 200, Price(10), 5),
         [Drill2] = new("Бур II", 2, 450, Price(20, 10), 10),
         [Drill3] = new("Бур III", 2, 900, Price(30, 20, 6, 8), 20),

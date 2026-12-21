@@ -16,34 +16,58 @@ public class Building(Kind kind, Cell pos)
     public int[] Paid = All[kind].Cost;
     public virtual int Demand => Info.Watts;
     public int[] Bin = new int[8];
-    public bool Storage => Kind == Hub || Kind is >= Small and <= Large;
-    public bool Source => Kind == Hub || Kind is >= Pole and <= Geo;
+    public bool Source => Kind == Hub || Kind is >= Pole and <= Bank;
     public bool Electric => Info.Watts > 0 || Kind == Hub || Kind >= Pole;
     public double Efficiency = 1, Energy, Rotation;
     public bool Routing;
     public int Select = -1;
     public int Input;
-    public int Cursor, Share = 50, Ratio;
-    public int[] Routes = Enumerable.Repeat(-1, 8).ToArray();
-    public bool Invert;
+    public int Cursor;
     public string Warning = "";
-    public (int Item, int Dir)? Trapped;
+    public Queue<(int Item, int Dir)>? Trapped;
     public virtual void Produce(Session s)
     {
-        if (Kind == Kind.Buffer)
-        {
-            int r = Array.FindIndex(Bin, n => n > 0);
-            if (r >= 0 && s.Output(this, r))
-                Bin[r]--;
-        }
-        if (Trapped is { } t && s.Send(Pos.Next(t.Dir), t.Dir, t.Item))
-            Trapped = null;
+        if (Trapped != null && Trapped.TryPeek(out var t) && s.Send(Pos.Next(t.Dir), t.Dir, t.Item))
+            Trapped.Dequeue();
     }
 }
 
+public readonly record struct Parcel(int Item, int Input, int PreviousInput, int Progress = 0);
+
 public class Conveyor(Kind kind, Cell pos) : Building(kind, pos)
 {
-    public int Item = -1, Progress, Attempt;
+    public const int Capacity = 3, Gap = Session.Rate / Capacity;
+    public readonly List<Parcel> Cargo = new(Capacity);
+    public int Attempt = -1, Phase, IntakeDelay;
+    public int Progress => Cargo.Count == 0 ? 0 : Cargo[0].Progress;
+    // The track keeps running under waiting ore until the last slot packs tight.
+    public bool Moving => Cargo.Count < Capacity || Cargo[^1].Progress < Gap;
+
+    internal bool Load(int item, int direction, int previousInput)
+    {
+        // The extra space buffers a jam without tripling sustained throughput.
+        if (IntakeDelay > 0 || Cargo.Count == Capacity || Cargo.Count > 0 && Cargo[^1].Progress < Gap)
+            return false;
+        Cargo.Add(new(item, direction, previousInput));
+        IntakeDelay = Session.Rate / Speed;
+        return true;
+    }
+
+    public void Move()
+    {
+        if (IntakeDelay > 0) IntakeDelay--;
+        if (!Moving) return;
+        int limit = Session.Rate;
+        for (int i = 0; i < Cargo.Count; i++)
+        {
+            var parcel = Cargo[i];
+            int next = Math.Min(limit, parcel.Progress + Speed);
+            Cargo[i] = parcel with { Progress = next };
+            limit = next - Gap;
+        }
+        Phase = (Phase + Speed) % Session.Rate;
+    }
+
     public int Speed => Kind == Kind.Fast ? 6 : 4;
     public bool AcceptsFrom(int direction) => Dir != ((direction + 2) & 3);
 }
@@ -111,8 +135,8 @@ public partial class Session
                 if (previous != null && d != preferred && belt.Dir == preferred) continue;
                 return d;
             }
-            if (target.Storage || target is Turret || target.Kind is Kind.Buffer or Furnace or Burner or Cross or Router) return d;
-            if ((target.Kind is Filter or Split or Sorter) && target.Dir == d) return d;
+            if (target == Core || target is Turret || target.Kind is Furnace or Burner or Cross or Router or Selector or Overflow or Underflow) return d;
+            if (target.Kind == Bridge && target.Dir == d) return d;
         }
         return preferred;
     }
@@ -128,8 +152,7 @@ public partial class Session
                 b.Rotation = (b.Rotation + 5 * b.Efficiency) % 360;
             if (b.Kind == Wind)
                 b.Rotation = (b.Rotation + Sky * 1.5) % 360;
-            if (b is Conveyor c && c.Item >= 0)
-                c.Progress = Math.Min(Rate, c.Progress + c.Speed);
+            if (b is Conveyor c) c.Move();
         }
         int count = Buildings.Count;
         for (int i = 0; i < count; i++)
@@ -146,11 +169,9 @@ public partial class Session
         if (c.Progress < Rate || c.Attempt == Ticks || depth > 512)
             return;
         c.Attempt = Ticks;
-        if (Send(c.Pos.Next(c.Dir), c.Dir, c.Item, depth + 1))
-        {
-            c.Item = -1;
-            c.Progress = 0;
-        }
+        if (depth == 0) attemptsLeft = MaxAttempts;
+        if (Send(c.Pos.Next(c.Dir), c.Dir, c.Cargo[0].Item, depth + 1, c.Cargo[0].Input))
+            c.Cargo.RemoveAt(0);
     }
     public bool Output(Building b, int item, int stream = -1)
     {
@@ -181,17 +202,56 @@ public partial class Session
         return false;
     }
 
+    public Building? BridgeEnd(Cell start, int direction, bool reverse = false)
+    {
+        var p = start;
+        for (int i = 1; i <= All[Bridge].Range; i++)
+        {
+            p = p.Next(reverse ? direction + 2 : direction);
+            if (i >= 2 && At(p) is { Kind: Bridge } end && end.Dir == direction)
+                return end;
+        }
+        return null;
+    }
+
+    bool Route(Building router, int dir, int item, int depth)
+    {
+        int incoming = (dir + 2) % 4;
+        // Give the next ready input priority, regardless of the order of the buildings.
+        for (int side = router.Input; side != incoming; side = (side + 1) % 4)
+            if (At(router.Pos.Next(side)) is Conveyor input && input.Dir == (side + 2) % 4 &&
+                input.Progress >= Rate && input.Attempt != Ticks) return false;
+
+        for (int i = 0; i < 4; i++)
+        {
+            int side = (router.Cursor + i) % 4;
+            var next = router.Pos.Next(side);
+            if (side == incoming || At(next) is not Conveyor dest || dest.Dir != side) continue;
+            if (!Send(next, side, item, depth + 1)) continue;
+            router.Input = (incoming + 1) % 4;
+            router.Cursor = (side + 1) % 4;
+            return true;
+        }
+        return false;
+    }
+
+    // Bound total work as well as depth: a closed grid of gates has many paths.
+    const int MaxAttempts = 512;
+    int attemptsLeft;
+
     // У логических блоков нет внутренних очередей. Отказ получателя
     // оставляет груз на исходной ленте. Ограничение глубины защищает от циклов.
-    public bool Send(Cell pos, int dir, int r, int depth = 0)
+    public bool Send(Cell pos, int dir, int r, int depth = 0, int previousInput = -1)
     {
+        if (depth == 0) attemptsLeft = MaxAttempts;
+        if (--attemptsLeft < 0) return false;
         var b = At(pos);
         if (b == null || depth > 512)
             return false;
-        if (b.Storage)
+        if (b == Core)
         {
             // A full training stock must not prevent demonstrating a working line.
-            if (b == Core && r == Copper)
+            if (r == Copper)
                 Delivered = true;
             return Deposit(r);
         }
@@ -200,21 +260,13 @@ public partial class Session
             if (!c.AcceptsFrom(dir))
                 return false;
             Advance(c, depth);
-            if (c.Item >= 0)
-                return false;
-            c.Item = r;
-            c.Input = dir;
-            return true;
+            return c.Load(r, dir, previousInput);
         }
         if (b is Turret t)
             return t.Load(r);
         bool Forward(int d) => Send(pos.Next(d), d & 3, r, depth + 1);
         switch (b.Kind)
         {
-            case Kind.Buffer:
-                if (b.Select >= 0 && b.Select != r || b.Bin.Sum() != b.Bin[r] || b.Bin[r] >= (int)(200 / Rules.Values[r]))
-                    return false;
-                break;
             case Furnace:
                 if (r != Copper && r != Tin || b.Bin[r] >= 10)
                     return false;
@@ -224,55 +276,44 @@ public partial class Session
                     return false;
                 break;
             case Cross:
-                return Forward(dir);
-            case Filter:
-                return dir == b.Dir && Forward(b.Dir + ((b.Routes[r] >= 0) != b.Invert ? 0 : 1));
-            case Sorter:
-                int route = b.Routes[r] < 0 ? b.Select : b.Routes[r];
-                if (route < 0)
-                {
-                    b.Warning = Names[r] + " · назначьте выход";
-                    return false;
-                }
-                return dir == b.Dir && Forward(b.Dir + route);
-            case Split:
-                if (dir != b.Dir || b.Routing)
-                    return false;
-                int ratio = b.Ratio + b.Share;
-                int first = ratio >= 100 ? 0 : 1;
-                b.Routing = true;
-                bool sent = Forward(dir + first) || Forward(dir + 1 - first);
-                b.Routing = false;
-                if (!sent)
-                    return false;
-                b.Ratio = ratio % 100;
-                return true;
+                return !(b.Trapped != null && b.Trapped.TryPeek(out var front) && front.Dir == dir) && Forward(dir);
             case Router:
-                if (depth > 64)
-                    return false;
-                // Сначала обслуживаем следующий готовый вход по кругу.
-                for (int i = 0; i < 4; i++)
+            case Selector:
+            case Overflow:
+            case Underflow:
+            case Bridge:
+                if (b.Routing || depth > 64) return false;
+                b.Routing = true;
+                try
                 {
-                    int incoming = (b.Input + i) % 4;
-                    if (incoming == dir)
-                        break;
-                    if (At(pos.Next(incoming + 2)) is Conveyor input && input.Dir == incoming &&
-                       input.Progress >= Rate && input.Attempt != Ticks)
-                        return false;
-                }
-                for (int i = 0; i < 4; i++)
-                {
-                    int d = (b.Cursor + i) % 4;
-                    if (d == (dir + 2) % 4 || At(pos.Next(d)) is not Conveyor dest || dest.Dir != d)
-                        continue;
-                    if (Forward(d))
+                    if (b.Kind == Router)
+                        return Route(b, dir, r, depth);
+                    if (b.Kind == Bridge)
                     {
-                        b.Input = (dir + 1) % 4;
-                        b.Cursor = (d + 1) % 4;
+                        var end = BridgeEnd(pos, b.Dir);
+                        if (dir != b.Dir || end == null)
+                        {
+                            if (end == null) b.Warning = "Нет выхода моста";
+                            return false;
+                        }
+                        return Send(end.Pos.Next(dir), dir, r, depth + 1);
+                    }
+                    if (b.Kind == Selector)
+                    {
+                        if (b.Select < 0) { b.Warning = "Выберите ресурс"; return false; }
+                        if (r == b.Select) return Forward(dir);
+                    }
+                    if (b.Kind == Overflow && Forward(dir)) return true;
+                    for (int i = 0; i < 2; i++)
+                    {
+                        int side = (b.Cursor + i) % 2;
+                        if (!Forward(dir + (side == 0 ? 1 : 3))) continue;
+                        b.Cursor = 1 - side;
                         return true;
                     }
+                    return b.Kind == Underflow && Forward(dir);
                 }
-                return false;
+                finally { b.Routing = false; }
             default:
                 return false;
         }

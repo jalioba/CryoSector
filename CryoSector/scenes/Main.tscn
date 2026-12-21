@@ -109,7 +109,7 @@ offset_right = 510.0
 offset_bottom = 1016.0
 theme_override_fonts/font = ExtResource("2")
 theme_override_font_sizes/font_size = 14
-text = "v0.5 · Карагаев Мирас"
+text = "v0.4.3 · Карагаев Мирас"
 
 [node name="ProfileWindow" type="ColorRect" parent="Layout"]
 offset_left = 614.4

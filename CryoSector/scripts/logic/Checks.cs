@@ -31,7 +31,7 @@ internal static class Checks
         for (int x = port; x < firstGun; x++) s.Order(Belt, new(x, y));
         for (int x = firstGun; x <= 51; x++)
         {
-            s.Order(x == 51 ? Belt : Split, new(x, y), x == 51 ? 1 : 0);
+            s.Order(x == 51 ? Belt : Overflow, new(x, y), x == 51 ? 1 : 0);
             s.Order(Cannon, new(x, y + 1));
         }
     }
@@ -47,18 +47,243 @@ internal static class Checks
         var b = (Conveyor)s.At(new(47, 83))!;
         Check(s.Send(a.Pos, 3, Copper), $"{kind} accepts cargo");
         for (int i = 1; i < ticks; i++) s.Step();
-        Check(a.Item == Copper && b.Item == -1, $"{kind} no early delivery");
+        Check(a.Cargo is [{ Item: Copper }] && b.Cargo.Count == 0, $"{kind} no early delivery");
         s.Step();
-        Check(a.Item == -1 && b.Item == Copper && b.Input == 3 && b.Progress == 0,
+        Check(a.Cargo.Count == 0 && b.Cargo is [{ Item: Copper, Input: 3, Progress: 0 }],
             $"{kind} turns after {ticks} ticks");
         RunFor(s, 2);
-        Check(b.Item == Copper && b.Progress == Session.Rate, $"{kind} keeps blocked cargo");
+        Check(b.Cargo is [{ Item: Copper, Progress: Session.Rate }], $"{kind} keeps blocked cargo");
+    }
+
+    static void Backpressure(Kind kind)
+    {
+        var s = Start();
+        s.Stock[Aluminum] = 2;
+        s.Order(kind, new(47, 84));
+        s.Order(kind, new(48, 84));
+        s.Step();
+        var a = (Conveyor)s.At(new(47, 84))!;
+        var b = (Conveyor)s.At(new(48, 84))!;
+        s.Stock[Copper] = s.Limit(Copper);
+        int[] items = [Copper, Tin, Iron, Copper, Tin, Iron];
+        for (int i = 0; i < items.Length; i++)
+        {
+            var before = (Entry: a.Phase, Exit: b.Phase);
+            s.Step();
+            Check(before.Entry != a.Phase && (before.Exit != b.Phase) == (i < 3),
+                $"{kind} track motion with {i} waiting items");
+            if (!s.Send(a.Pos, i % 2, items[i])) throw new InvalidOperationException("Early backpressure");
+            RunFor(s, 1);
+            Check(b.Cargo.Count == Math.Min(i + 1, 3) && a.Cargo.Count == Math.Max(i - 2, 0)
+                && b.Moving == (i < 2) && a.Moving == (i < 5), $"{kind} fills from exit, item {i + 1}");
+        }
+        Check(!s.Send(a.Pos, 0, Iron) && !a.Moving && !b.Moving &&
+            b.Cargo is [{ Progress: 24 }, { Progress: 16 }, { Progress: 8 }] &&
+            b.Cargo.Concat(a.Cargo).Select(p => p.Item).SequenceEqual(items), $"{kind} full core queues three per cell");
+        var phases = (a.Phase, b.Phase);
+        s.Step();
+        Check(phases == (a.Phase, b.Phase) && s.Stock[Tin] == 0, $"{kind} stopped track and strict FIFO");
+        s.Stock[Copper] -= 2;
+        RunFor(s, 2);
+        Check(a.Cargo.Count + b.Cargo.Count == 0 && s.Stock[Copper] == s.Limit(Copper) &&
+            s.Stock[Tin] == 2 && s.Stock[Iron] == 32, $"{kind} resumes without loss or duplicates");
+    }
+
+    static void QueuedUpgrade()
+    {
+        var s = Start();
+        var pos = new Cell(48, 84);
+        s.Order(Belt, pos);
+        s.Step();
+        s.Stock[Copper] = s.Limit(Copper);
+        foreach (int item in new[] { Copper, Tin, Iron })
+        {
+            s.Send(pos, item == Tin ? 1 : 0, item);
+            RunFor(s, 1);
+        }
+        s.Stock[Aluminum] = 1;
+        s.Order(Fast, pos);
+        s.Step();
+        Check(s.At(pos) is Conveyor { Kind: Fast, Cargo: [{ Item: Copper }, { Input: 1, Item: Tin }, { Item: Iron }] },
+            "Upgrade retains queued items and their turns");
+        s.Order(Cross, pos);
+        s.Step();
+        RunFor(s, 1);
+        Check(s.At(pos) is { Kind: Cross, Trapped.Count: 0 } && s.Stock[Copper] == s.Limit(Copper) - 1 &&
+            s.Stock[Tin] == 1 && s.Stock[Iron] == 31, "Crossing drains all inherited cargo");
+    }
+
+    static void DemolitionOrders()
+    {
+        var s = Start();
+        s.Order(Drill1, new(46, 83));
+        s.Order(Belt, new(48, 84));
+        s.Step();
+        var drill = s.At(new(46, 83))!;
+        drill.Hp /= 2;
+        s.Order(Belt, new(48, 85));
+        var area = new SelectionArea(new(51, 86), new(47, 84));
+        s.Dismantle(area);
+        s.Dismantle(area);
+        Check(s.Demolition.Count == 2 && s.Plans.Count == 0 && s.Buildings.Count == 3,
+            "Reverse selection deduplicates footprints, cancels plans and protects core");
+        for (int i = 1; i < Session.DismantleTicks; i++) s.Step();
+        Check(s.Buildings.Count == 3, "No instant demolition");
+        s.Step();
+        Check(s.Buildings.Count == 2 && s.At(new(48, 84)) == null, "Dismantles one building at a time");
+        s.Step();
+        Check(s.ActiveDemolition == drill, "Second target in working range");
+        s.Step(Vector2.UnitX);
+        RunFor(s, 1);
+        Check(s.ActiveDemolition == null && s.Buildings.Contains(drill), "Manual flight suspends demolition");
+        s.Resume();
+        RunFor(s, 1);
+        Check(s.Buildings.Count == 1 && s.Buildings[0] == s.Core && s.Stock[Copper] == 115,
+            "Dismantling refunds only remaining durability once");
+        s.Order(Belt, new(48, 84));
+        s.Step();
+        s.Dismantle(area);
+        s.Remove(s.Demolition.Single(), false);
+        s.Order(Belt, new(48, 84));
+        RunFor(s, 1);
+        Check(s.Demolition.Count == 0 && s.At(new(48, 84)) != null, "Replacement survives destruction of queued target");
+    }
+
+    static void Logistics()
+    {
+        var center = new Cell(47, 82);
+        foreach (var kind in new[] { Selector, Overflow, Underflow })
+        {
+            var s = Start();
+            s.Stock[Aluminum] = 3;
+            s.Order(kind, center);
+            s.Order(Belt, center.Next(0));
+            s.Order(Fast, center.Next(1), 1);
+            s.Order(Belt, center.Next(3), 3);
+            s.Step();
+            s.At(center)!.Select = Copper;
+            int first = kind == Underflow ? 1 : 0;
+            Check(s.Send(center, 0, Copper) && s.At(center.Next(first)) is Conveyor { Cargo.Count: 1 },
+                $"{kind} primary path");
+            Check(s.Send(center, 0, Iron) && s.Send(center, 0, Tin) && !s.Send(center, 0, Coal)
+                && s.Buildings.OfType<Conveyor>().All(b => b.Cargo.Count == 1),
+                $"{kind} alternate paths and backpressure");
+        }
+        var line = Start();
+        line.Stock[Aluminum] = 1;
+        line.Order(Bridge, new(45, 82));
+        line.Order(CopperWall, new(47, 82));
+        line.Order(Bridge, new(50, 82));
+        line.Order(Fast, new(51, 82));
+        line.Step();
+        Check(line.Send(new(45, 82), 0, Tin) && line.At(new(51, 82)) is Conveyor { Cargo: [{ Item: Tin }] }
+            && !line.Send(new(45, 82), 0, Iron), "Bridge crosses buildings and respects blocked exit");
+        line.Remove(line.At(new(50, 82))!, false);
+        RunFor(line, 1);
+        Check(!line.Send(new(45, 82), 0, Copper), "Removed bridge stops transfer");
+
+        var closed = Start();
+        closed.Stock[Iron] = 100;
+        foreach (var cell in new Cell(46, 77).Area(6))
+            closed.Order(Overflow, cell);
+        RunFor(closed, 2);
+        Check(closed.Buildings.Count == 37 && !closed.Send(new(46, 77), 0, Iron)
+            && closed.Buildings.All(b => !b.Routing) && closed.Send(closed.Core!.Pos, 0, Copper),
+            "Closed gate grid terminates and releases routing guards");
+    }
+
+    static void SpawnRegion()
+    {
+        var s = Start();
+        Check(s.Restricted(s.SpawnCenter + new Vector2(5, 0), false) &&
+            !s.Restricted(s.SpawnCenter + new Vector2(5.3f, 0), false) &&
+            s.Restricted(s.SpawnCenter + new Vector2(18, 0), true) &&
+            !s.Restricted(s.SpawnCenter + new Vector2(19, 0), true), "Reduced exclusion radii");
+        s.Lesson = -1;
+        s.Clock = s.NextWave * Session.Rate - 1;
+        var starts = new HashSet<Cell>();
+        for (int i = 0; i <= 10 * Session.Rate; i++)
+        {
+            int count = s.Enemies.Count;
+            s.Step();
+            if (s.Enemies.Count == count) continue;
+            var cell = Cell.At(s.Enemies[^1].Position);
+            if (Vector2.DistanceSquared(cell.Center, s.SpawnCenter) > 9 || s.Tile(cell) == '#')
+                throw new InvalidOperationException("Invalid enemy entrance");
+            starts.Add(cell);
+        }
+        Check(starts.Count > 1, "First wave uses multiple entrances in six-cell disk");
+    }
+
+    static void WireOrders()
+    {
+        foreach (var kind in new[] { Battery, Bank, Burner, Solar, Wind })
+        {
+            var s = Start();
+            s.Stock[Aluminum] = s.Stock[Bronze] = 10;
+            s.Order(kind, new(45, 82));
+            s.Step();
+            var node = s.At(new(45, 82))!;
+            Check(node != null && s.Connect(node, s.Core!) && s.Manual.Count == 1 &&
+                s.Connect(node, s.Core!) && s.Manual.Count == 0, $"{kind} starts and removes a wire");
+        }
+        var game = Start();
+        var core = game.Core!;
+        var end = new Cell(40, 85);
+        Check(!game.CanWire(core, core.Pos) && !game.CanWire(core, end.Next(2)) &&
+            game.CanWire(core, end) && game.Order(Pole, end, wire: core.Pos), "Wire range and pole preview");
+        RunFor(game, 2);
+        Check(game.At(end) is { Kind: Pole } pole && game.Manual.Single().Has(pole) &&
+            game.Stock[Copper] == 117, "Wire builds and connects one pole");
+    }
+
+    static void RobotShots()
+    {
+        var s = Start();
+        var near = new Crawler(new(53, 85));
+        var far = new Crawler(new(57, 85));
+        s.Enemies.AddRange([far, near]);
+        var aim = s.Robot + Vector2.UnitX;
+        s.Step(aim: aim);
+        Check(near.Hp == 37 && far.Hp == 40, "Shot hits first enemy along cursor direction");
+        s.Enemies.Remove(near);
+        for (int i = 1; i < Session.Rate; i++) s.Step(aim: aim);
+        Check(far.Hp == 40, "Robot reloads for one second");
+        s.Step(aim: aim);
+        Check(far.Hp == 37, "Robot reaches seven cells");
+        s = Start();
+        var outside = new Crawler(new(58, 85));
+        s.Enemies.Add(outside);
+        s.Step(aim: aim);
+        Check(outside.Hp == 40 && s.Effects.Single().To == s.Robot + 7 * Vector2.UnitX, "Miss stops at seven cells");
+        RunFor(s, 1);
+        Check(s.Effects.Count == 0, "Training clears shot effects");
+        s = Start();
+        s.Map[85] = s.Map[85].Remove(52, 1).Insert(52, "#");
+        s.Enemies.Add(near);
+        s.Step(aim: aim);
+        Check(near.Hp == 37 && s.Effects.Single().To.X == 52, "Cliff stops shot");
+        s = Start();
+        s.Map[85] = s.Map[85].Remove(52, 1).Insert(52, "#");
+        s.Map[86] = s.Map[86].Remove(51, 1).Insert(51, "#");
+        s.Robot = new(51.5f, 85.5f);
+        s.Step(aim: s.Robot + Vector2.One);
+        Check(Vector2.Distance(s.Effects.Single().To, new(52, 86)) < .001f, "Diagonal shot stops between cliffs");
+        s = Start();
+        s.Lesson = -1;
+        s.Enemies.Add(near);
+        s.Step();
+        Check(near.Hp == 37 && s.Effects.Count == 0, "Robot waits for manual fire");
     }
 
     public static void Run()
     {
+        RobotShots();
+        WireOrders();
+        Logistics();
+        SpawnRegion();
         var s = Start();
-        Check(s.FirstOutput(new(52, 85), 0) == 2, "New belt finds a storage input");
+        Check(s.FirstOutput(new(52, 85), 0) == 2, "New belt finds a core input");
         Check(s.FirstOutput(new(48, 84), 3, new(48, 85)) == 0, "Stroke end turns into adjacent core");
         Check(!s.Valid(Hub, new(45, 82)) && !s.Valid(Belt, s.Spawn), "Forbidden cells");
         for (int i = 0; i < 18; i++)
@@ -95,12 +320,16 @@ internal static class Checks
         s.Step();
         s.Stock[0] = 150;
         var belt = (Conveyor)s.At(new(48, 85))!;
-        belt.Item = 0;
+        s.Send(belt.Pos, 0, Copper);
         RunFor(s, 1);
-        Check(belt.Item == 0, "Full storage backs up");
+        Check(belt.Cargo is [{ Item: Copper }], "Full core backs up");
         s.Stock[0]--;
         s.Step();
-        Check(belt.Item == -1 && s.Stock[0] == 150, "Delivery resumes");
+        Check(belt.Cargo.Count == 0 && s.Stock[0] == 150, "Delivery resumes");
+        Backpressure(Belt);
+        Backpressure(Fast);
+        QueuedUpgrade();
+        DemolitionOrders();
         RepairStations();
         s = Start();
         s.Order(Pole, new(44, 85));
@@ -116,7 +345,7 @@ internal static class Checks
         s.Order(Drill1, new(46, 83));
         s.Order(Belt, new(47, 82), 0);
         RunFor(s, 2);
-        Check(s.At(new(47, 82)) is Conveyor { Input: 3, Item: Copper }, "Drill feeds adjacent elbow");
+        Check(s.At(new(47, 82)) is Conveyor { Cargo: [{ Input: 3, Item: Copper }, ..] }, "Drill feeds adjacent elbow");
         s = Start();
         s.Order(Belt, new(50, 81), 1);
         s.Step();
@@ -126,12 +355,11 @@ internal static class Checks
         s = Start();
         s.Lesson = -1;
         Check(s.Limit(Copper) == 480 && s.Limit(Iron) == 300, "Core capacity by resource");
-        s.Order(Small, new(46, 84));
         s.Order(Belt, new(48, 84));
         s.Order(Belt, new(52, 84));
         RunFor(s, 2);
-        Check(s.Limit(Copper) == 580 && s.Stock[Copper] == 98 && s.Buildings.OfType<Conveyor>().All(c => c.Item < 0),
-            "Storage extends stock without feeding adjacent belts");
+        Check(s.Limit(Copper) == 480 && s.Stock[Copper] == 118 && s.Buildings.OfType<Conveyor>().All(c => c.Cargo.Count == 0),
+            "Core never feeds adjacent belts");
         Systems();
         foreach (var k in Enum.GetValues<Kind>().Where(k => k is >= Cannon and <= Missile))
         {
@@ -227,30 +455,12 @@ internal static class Checks
         Check(s.Manual.Any(w => w.Has(s.At(drill.Pos)!)), "Wire survives upgrade");
         Check(s.Send(furnace.Pos, 0, Copper) && s.Send(furnace.Pos, 0, Tin), "Smelter input");
         RunFor(s, 2);
-        Check(s.At(new(55, 83)) is Conveyor { Item: Bronze }, "Bronze after 2 seconds");
-        s = Start();
-        s.Order(Split, new(48, 84));
-        s.Order(Belt, new(48, 85), 1);
-        s.Step();
-        Check(s.Send(new(48, 84), 0, Iron) && s.Send(new(48, 84), 0, Copper) && s.Stock[Copper] == 117, "Even split");
-        s.Order(Filter, new(47, 83));
-        s.Order(Belt, new(48, 83));
-        s.Step();
-        var filter = s.At(new(47, 83))!;
-        filter.Routes[Copper] = 0;
-        Check(!s.Send(filter.Pos, 0, Iron) && s.Send(filter.Pos, 0, Copper) && !s.Send(filter.Pos, 0, Copper), "Strict filter and backpressure");
+        Check(s.At(new(55, 83)) is Conveyor { Cargo: [{ Item: Bronze }, ..] }, "Bronze after 2 seconds");
         s = Start();
         s.Order(Cross, new(48, 84));
         s.Order(Belt, new(48, 85), 1);
         s.Step();
         Check(s.Send(new(48, 84), 1, Iron) && s.Send(new(48, 84), 0, Copper), "Independent crossing");
-        s = Start();
-        s.Order(Kind.Buffer, new(47, 83));
-        s.Step();
-        var buffer = s.At(new(47, 83))!;
-        Check(s.Send(buffer.Pos, 0, Iron) && !s.Send(buffer.Pos, 0, Copper), "Single-resource buffer");
-        buffer.Select = Copper;
-        Check(!s.Send(buffer.Pos, 0, Iron) && !s.Send(buffer.Pos, 0, Copper), "Buffer drains before switching");
         s = Start();
         s.Stock[Crystal] = 10;
         s.Stock[Aluminum] = 30;
@@ -287,12 +497,11 @@ internal static class Checks
         s.Step();
         Check(s.Stock[Iron] == 29, "Iron belt charges iron");
         var old = (Conveyor)s.At(new(48, 84))!;
-        old.Item = Tin;
-        old.Input = 3;
+        s.Send(old.Pos, 3, Tin);
         s.Stock[Aluminum] = 1;
         s.Order(Fast, old.Pos, 1);
         s.Step();
-        Check(s.At(old.Pos) is Conveyor { Kind: Fast, Item: Tin, Dir: 0, Input: 3 } && s.Stock[Aluminum] == 0 && s.Stock[Iron] == 30, "Upgrade preserves cargo and refunds iron");
+        Check(s.At(old.Pos) is Conveyor { Kind: Fast, Dir: 0, Cargo: [{ Item: Tin, Input: 3 }] } && s.Stock[Aluminum] == 0 && s.Stock[Iron] == 30, "Upgrade preserves cargo and refunds iron");
         s = Start();
         s.Order(Belt, new(48, 84));
         s.Step();
@@ -313,21 +522,27 @@ internal static class Checks
             s.Connect(poles[0], poles[i]);
         s.Step();
         Check(s.Wires.Count(w => w.Has(poles[0])) == 8 && !s.Connect(poles[0], poles[9]), "Pole limited to eight connections");
+        s.Connect(poles[0], poles[1]);
+        int copper = s.Stock[Copper];
+        s.Order(Pole, new(46, 82), wire: poles[0].Pos);
+        s.Order(Pole, new(47, 82), wire: poles[0].Pos);
+        RunFor(s, 1);
+        Check(s.Stock[Copper] == copper - 3 && s.Manual.Count == 8 && s.Plans.Count == 0,
+            "Only one queued pole can use the last port");
         s = Start();
-        s.Stock[Tin] = 1;
-        s.Order(Sorter, new(48, 84));
+        s.Order(Selector, new(48, 84));
         s.Step();
         var sorter = s.At(new(48, 84))!;
-        Check(!s.Send(sorter.Pos, 0, Iron) && sorter.Warning != "", "Missing route blocks item");
-        sorter.Routes[Iron] = 0;
-        Check(s.Send(sorter.Pos, 0, Iron), "Assigned route resumes delivery");
+        Check(!s.Send(sorter.Pos, 0, Iron) && sorter.Warning != "", "Unconfigured selector blocks item");
+        sorter.Select = Iron;
+        Check(s.Send(sorter.Pos, 0, Iron), "Selected resource goes straight");
         s = Start();
         s.Order(Router, new(47, 84));
         s.Order(Belt, new(48, 84));
         s.Order(Belt, new(47, 85), 1);
         s.Step();
         Check(s.Send(new(47, 84), 0, Tin) && s.Send(new(47, 84), 0, Iron)
-            && s.At(new(48, 84)) is Conveyor { Item: Tin } && s.At(new(47, 85)) is Conveyor { Item: Iron }, "Round-robin router");
+            && s.At(new(48, 84)) is Conveyor { Cargo: [{ Item: Tin }, ..] } && s.At(new(47, 85)) is Conveyor { Cargo: [{ Item: Iron }, ..] }, "Round-robin router");
         s = Start();
         s.Order(Drill1, new(46, 83));
         s.Step();
@@ -369,7 +584,7 @@ internal static class Checks
         Check(s.Stock[0] == 150 && s.Clock == 0, "Training cap holds indefinitely");
         s.Lesson = 2;
         s.Step();
-        Check(s.Lesson == 3 && s.Stock[0] == 150 && s.At(new(48, 84)) is Conveyor { Item: Copper },
+        Check(s.Lesson == 3 && s.Stock[0] == 150 && s.At(new(48, 84)) is Conveyor { Cargo: [{ Item: Copper }, ..] },
             "Full core accepts the tutorial objective without losing cargo");
         s.Lesson = -1;
         RunFor(s, 2);

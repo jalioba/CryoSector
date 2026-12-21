@@ -29,6 +29,9 @@ public partial class Sector
         if (pixelsPerCell <= 0) return;
         terrain.DrawRect(new Rect2(0, 0, 1920, 1080), Rgb(12, 26, 41));
         float z = pixelsPerCell;
+        var map = new Rect2(G(ScreenAt(Vector2.Zero)), Godot.Vector2.One * (Session.Size * z));
+        terrain.DrawTextureRect(Texture("surface"), map, false);
+        var cliffs = Texture("cliffs");
         var start = Cell.At(camera - projectionCenter / z);
         var end = Cell.At(camera + projectionCenter / z);
         for (int y = Math.Max(0, start.Y); y <= Math.Min(99, end.Y); y++)
@@ -37,9 +40,16 @@ public partial class Sector
                 var cell = new Cell(x, y);
                 var p = G(ScreenAt(cell.Center));
                 char tile = game.Tile(cell);
-                int v = ((x * 283 + y * 157) ^ (x * y * 31)) % 6;
                 var bounds = new Rect2(p - Godot.Vector2.One * z / 2, Godot.Vector2.One * z);
-                terrain.DrawTextureRect(Texture((tile == '#' ? "rock" : "ice") + v), bounds.Grow(.225f), false);
+                if (tile == '#')
+                {
+                    int mask = 0;
+                    for (int d = 0; d < 4; d++)
+                        if (game.Tile(cell.Next(d)) != '#') mask |= 1 << d;
+                    int row = ((x * 37) ^ (y * 53) ^ (x * y >> 2)) & 3;
+                    terrain.DrawTextureRectRegion(cliffs, bounds.Grow(.25f), new Rect2(mask * 48, row * 48, 48, 48));
+                    continue;
+                }
                 int ore = Ore.Symbols.IndexOf(tile);
                 if (ore >= 0)
                 {
@@ -55,14 +65,17 @@ public partial class Sector
     {
         float z = pixelsPerCell;
         if (z <= 0) return;
-        var spawn = ScreenAt(game.Spawn.Center);
-        if (Landing || tool != null)
+        var origin = Landing ? new Cell(cursor.X - 1, cursor.Y - 1) : cursor;
+        bool overZone = !blocked && Session.Inside(cursor) && (Landing || tool != null) &&
+            origin.Area(All[Landing ? Hub : tool!.Value].Size).Any(p => game.Restricted(p.Center, Landing));
+        if (overZone || !Landing && game.Restricted(game.Robot, false))
         {
+            var center = G(ScreenAt(game.SpawnCenter));
             float radius = (Landing ? Rules.CoreRadius : Rules.BuildRadius) * z;
-            Disc(spawn, radius, Rgb(255, 53, 66, 54));
-            Ring(spawn, radius, Danger);
+            float step = Mathf.Tau / Math.Max(16, Mathf.RoundToInt(radius * Mathf.Tau / 32));
+            for (float a = 0; a < Mathf.Tau - .001f; a += step)
+                DrawArc(center, radius, zoneAngle + a, zoneAngle + a + step * .62f, 5, Rgb(255, 45, 49), 4, true);
         }
-        Sprite("spawn", spawn, Landing ? 32 : z * 1.6f);
         if (Landing)
         {
             foreach (var site in Sites)
@@ -93,11 +106,6 @@ public partial class Sector
             }
             else
                 Sprite(b.Kind.ToString(), p, size, b.Dir * 90);
-            if (b.Kind == Kind.Buffer && Array.FindIndex(b.Bin, n => n > 0) is int r && r >= 0)
-            {
-                Sprite("ore" + r, p, z);
-                Bar(p + new Vector2(-z, z - 9), size, b.Bin[r] * Rules.Values[r] / 200, Teal);
-            }
             var top = p - new Vector2(size / 2);
             if (b.Hp < b.Info.Life)
                 Bar(top, size, b.Hp / b.Info.Life, Danger);
@@ -111,11 +119,18 @@ public partial class Sector
             if (b == selected)
             {
                 Outline(new(top.X, top.Y, size, size), 3, Teal);
-                if (b.Info.Range > 0)
+                if (b.Kind != Bridge && b.Info.Range > 0)
                     Ring(p, b.Info.Range * z, Teal);
             }
         }
         DrawCargo(z, fraction);
+        foreach (var b in game.Buildings)
+        {
+            if (b.Kind == Bridge && game.BridgeEnd(b.Pos, b.Dir) is Building end)
+                BridgeSpan(b.Center, end.Center, z, b == selected || end == selected ? Teal : Amber);
+            if (b.Kind == Selector && b.Select >= 0)
+                Sprite("ore" + b.Select, ScreenAt(b.Center), z * .65f);
+        }
         foreach (var station in game.Stations)
         {
             if (station.Target is not { } target || station.Efficiency <= 0) continue;
@@ -138,12 +153,22 @@ public partial class Sector
             else
                 Sprite(q.Kind.ToString(), ScreenAt(q.Center), z * All[q.Kind].Size, q.Dir * 90, tint);
         }
-        if (!blocked && tool is Kind kind)
+        if (selectionStart == null && !blocked && tool is Kind kind)
             Ghost(kind, cursor);
         if (source != null)
         {
-            Line(ScreenAt(source.Center), mouse, 3, Amber);
-            Ring(ScreenAt(source.Center), 10 * z, Amber);
+            var target = game.At(cursor);
+            var end = ScreenAt(target?.Center ?? cursor.Center);
+            Ring(ScreenAt(source.Center), Session.WireRange * z, Amber);
+            if (target != source)
+            {
+                var color = !blocked && game.CanWire(source, cursor) ? Teal : Danger;
+                if (target == null && !blocked)
+                    Sprite("Pole", end, z, 0, WithAlpha(color, .75f));
+                Line(ScreenAt(source.Center), end, 5, Panel);
+                Line(ScreenAt(source.Center), end, 2, color);
+                Ring(end, z * (target?.Info.Size ?? 1) * .5f, color);
+            }
         }
         if (game.Mining is Cell mine)
             Line(ScreenAt(game.Robot), ScreenAt(mine.Center), 3, Teal);
@@ -154,15 +179,25 @@ public partial class Sector
             if (e.Hp < e.Max)
                 Bar(p - new Vector2(z / 2, z * .65f), z, e.Hp / e.Max, Danger);
         }
-        Sprite("robot", ScreenAt(game.Robot), z * 1.1f);
-        if (tool != null)
+        DrawDemolition(z);
+        DrawShuttle(z, fraction);
+        if (selectionStart == null && tool != null)
             Ring(ScreenAt(game.Robot), 6 * z, WithAlpha(Teal, .65f));
         foreach (var fx in game.Effects)
         {
             float t = (game.Ticks - fx.Start) / 6f;
             var a = ScreenAt(fx.From);
             var b = ScreenAt(fx.To);
-            if (fx.Type == Hub)
+            if (fx.Type == null)
+            {
+                float phase = Math.Min(1, t + fraction / 6);
+                var tip = Vector2.Lerp(a, b, Math.Min(1, phase * 1.6f));
+                var tail = Vector2.Lerp(a, b, Math.Max(0, phase * 1.6f - .6f));
+                Line(tail, tip, z * .12f, WithAlpha(Amber, .55f));
+                Line(tail, tip, z * .045f, White);
+                Disc(tip, z * .09f, Amber);
+            }
+            else if (fx.Type == Hub)
                 Ring(b, z * (t + .3f), Amber);
             else if (fx.Type == Laser)
                 Line(a, b, 5, Teal);
@@ -177,6 +212,74 @@ public partial class Sector
             Snow(game.Snow, game.Ticks * Session.Dt);
         }
     }
+    void DrawShuttle(float z, float fraction)
+    {
+        var p = ScreenAt(game.Robot);
+        float size = z * 1.18f;
+        float angle = Mathf.RadToDeg(heading);
+        var forward = new Vector2(MathF.Cos(heading), MathF.Sin(heading));
+        var side = new Vector2(-forward.Y, forward.X);
+        Sprite("robot", p + new Vector2(.08f, .14f) * z, size, angle, Rgb(5, 13, 28, 110));
+        for (int sign = -1; sign <= 1; sign += 2)
+        {
+            var nozzle = p + size * (-.425f * forward + sign * .15625f * side);
+            float pulse = .5f + .5f * MathF.Sin(((game.Ticks % 24) + fraction) * MathF.PI * .5f + sign);
+            float length = size * (.085f + .04f * pulse + thrust * (.29f + pulse * .15f));
+            Disc(nozzle, size * (.1f + thrust * .08f), Rgb(255, 140, 44, 58));
+            var tail = nozzle - forward * length;
+            var edge = side * size * .064f;
+            DrawColoredPolygon([G(nozzle - edge), G(tail), G(nozzle + edge)], Rgb(255, 116, 37));
+            DrawColoredPolygon([G(nozzle - edge * .65f), G(Vector2.Lerp(nozzle, tail, .68f)),
+                G(nozzle + edge * .65f)], Rgb(255, 240, 160));
+        }
+        Sprite("robot", p, size, angle);
+    }
+
+    void DrawDemolition(float z)
+    {
+        if (selectionStart != null)
+        {
+            var area = SelectionBox;
+            var corner = ScreenAt(new(area.Left, area.Top));
+            var rect = new Rect2(G(corner), new((area.Right - area.Left + 1) * z, (area.Bottom - area.Top + 1) * z));
+            DrawRect(rect, WithAlpha(Danger, .2f));
+            Outline(rect, 2, Danger);
+            foreach (var b in game.Buildings)
+                if (b != game.Core && area.Intersects(b.Pos, b.Info.Size))
+                    Outline(new Rect2(G(ScreenAt(b.Pos.Center - new Vector2(.5f))), Godot.Vector2.One * b.Info.Size * z), 2, Amber);
+        }
+        foreach (var b in game.Demolition)
+        {
+            var p = ScreenAt(b.Center);
+            float radius = z * b.Info.Size * .34f;
+            var slash = new Vector2(radius, -radius);
+            Line(p - slash, p + slash, 3, Danger);
+            Line(p - new Vector2(radius), p + new Vector2(radius), 3, Danger);
+        }
+        if (game.ActiveDemolition is Building target)
+        {
+            var p = ScreenAt(target.Center);
+            Line(ScreenAt(game.Robot), p, 2, Amber);
+            Bar(p - new Vector2(z * .5f, z * .52f), z, (float)game.DismantleProgress / Session.DismantleTicks, Amber);
+        }
+    }
+
+    void BridgeSpan(Vector2 from, Vector2 to, float z, Color color)
+    {
+        var direction = Vector2.Normalize(to - from);
+        var start = ScreenAt(from + direction * .38f);
+        var end = ScreenAt(to - direction * .38f);
+        Line(start, end, z * .21f, WithAlpha(Panel, .78f));
+        Line(start, end, z * .055f, color);
+        var normal = new Vector2(-direction.Y, direction.X);
+        for (int i = 1; i < Vector2.Distance(from, to); i++)
+        {
+            var tip = ScreenAt(from + direction * i);
+            Line(tip, tip + (normal - direction) * z * .11f, 2, color);
+            Line(tip, tip - (normal + direction) * z * .11f, 2, color);
+        }
+    }
+
     void Ghost(Kind k, Cell p)
     {
         int size = All[k].Size;
@@ -189,7 +292,16 @@ public partial class Sector
         else
             Sprite((cross ? Cross : k).ToString(), center, size * CellScale, facing * 90, WithAlpha(color, .8f));
         Outline(new(center.X - size * CellScale / 2, center.Y - size * CellScale / 2, size * CellScale, size * CellScale), 2, color);
-        if (All[k].Range > 0)
+        if (k == Bridge)
+        {
+            if (game.BridgeEnd(p, facing, true) is Building start)
+                BridgeSpan(start.Center, p.Center, CellScale, color);
+            if (game.BridgeEnd(p, facing) is Building end)
+                BridgeSpan(p.Center, end.Center, CellScale, color);
+            else
+                Line(center, ScreenAt(p.Center + (p.Next(facing).Center - p.Center) * All[k].Range), 2, color);
+        }
+        else if (All[k].Range > 0)
             Ring(center, All[k].Range * CellScale, color);
         if (k == Pole)
             Ring(center, 4 * CellScale, color);

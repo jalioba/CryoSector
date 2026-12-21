@@ -12,6 +12,10 @@ public partial class Session
     public const float Dt = 1f / Rate;
     public readonly string[] Map = File.ReadAllLines(PathOf("level1.txt"));
     public readonly Cell Spawn;
+    // Even diameter: the centre lies between four cells.
+    public Vector2 SpawnCenter => new(Spawn.X + 1, Spawn.Y + 1);
+    public bool Restricted(Vector2 point, bool core) =>
+        Vector2.Distance(point, SpawnCenter) <= (core ? Rules.CoreRadius : Rules.BuildRadius);
     public readonly List<Building> Buildings = [];
     readonly List<RepairStation> stations = [];
     public IReadOnlyList<RepairStation> Stations => stations;
@@ -33,7 +37,7 @@ public partial class Session
         }
     }
     public int[] Stock = Price(120, 30);
-    readonly int[] capacity = new int[8];
+    const int CoreCapacity = 480;
     public int Lesson = -1;
     public float Distance;
     public bool Returned, Delivered;
@@ -63,22 +67,13 @@ public partial class Session
     public static bool Inside(Cell p) => p.X >= 0 && p.X < Size && p.Y >= 0 && p.Y < Size;
     public char Tile(Cell p) => Inside(p) ? Map[p.Y][p.X] : '#';
     public Building? At(Cell p) => Inside(p) ? grid[p.X, p.Y] : null;
-    public int Limit(int r) => Lesson < 0 ? capacity[r] : r switch { Copper => 150, Iron => 50, _ => 30 };
+    public int Limit(int r) => Lesson < 0 ? (int)(CoreCapacity / Rules.Values[r]) : r switch { Copper => 150, Iron => 50, _ => 30 };
     public bool Deposit(int r)
     {
         if (Stock[r] >= Limit(r))
             return false;
         Stock[r]++;
         return true;
-    }
-    void Recount()
-    {
-        Array.Clear(capacity);
-        foreach (var b in Buildings.Where(b => b.Storage))
-            for (int i = 0; i < 8; i++)
-                capacity[i] += (int)(b.Info.Capacity / Rules.Values[i]);
-        for (int i = 0; i < 8; i++)
-            Stock[i] = Math.Min(Stock[i], capacity[i]);
     }
     public bool Land(Cell pos)
     {
@@ -107,8 +102,6 @@ public partial class Session
         if (b is RepairStation station) stations.Add(station);
         foreach (var c in pos.Area(b.Info.Size))
             grid[c.X, c.Y] = b;
-        if (b.Storage)
-            Recount();
         if (b.Electric)
             dirty = true;
         return b;
@@ -122,9 +115,8 @@ public partial class Session
         foreach (var station in stations)
             if (station.Target == b) station.ClearTarget();
         if (b is RepairStation removed) stations.Remove(removed);
-        Plans.RemoveAll(p => p.Old == b);
-        if (b.Storage)
-            Recount();
+        ForgetTarget(b);
+        Plans.RemoveAll(p => p.Old == b || p.Wire == b.Pos);
         if (b.Electric)
         {
             dirty = true;
@@ -139,11 +131,13 @@ public partial class Session
     }
 
     double mined;
-    public void Step(Vector2 move = default)
+    public void Step(Vector2 move = default, Vector2? aim = null)
     {
         if (Core == null || Lost || Won)
             return;
         Ticks++;
+        Effects.RemoveAll(e => Ticks - e.Start > 6);
+        if (aim is Vector2 point) FireRobot(point);
         if (move != default)
         {
             StopOrders();

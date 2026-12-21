@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://cbp5lloycnqah"
-path="res://.godot/imported/Large.png-89624aa54e98e3b683f39cd2dc7331f6.ctex"
+uid="uid://cbjailablu84s"
+path="res://.godot/imported/Underflow.png-80b08733496ee6722d0d7a8d52cf06e0.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/sector/sprites/Large.png"
-dest_files=["res://.godot/imported/Large.png-89624aa54e98e3b683f39cd2dc7331f6.ctex"]
+source_file="res://assets/sector/sprites/Underflow.png"
+dest_files=["res://.godot/imported/Underflow.png-80b08733496ee6722d0d7a8d52cf06e0.ctex"]
 
 [params]
 

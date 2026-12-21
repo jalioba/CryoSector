@@ -32,10 +32,10 @@ public partial class Sector
             {
                 Belt or Fast => b.Dir == d,
                 Cross => true,
-                Split or Filter => d == b.Dir || d == (b.Dir + 1) % 4,
-                Sorter => d != (b.Dir + 2) % 4,
-                Drill1 or Drill2 or Drill3 or Furnace or Kind.Buffer => true,
+                Drill1 or Drill2 or Drill3 or Furnace => true,
                 Router => d == output,
+                Selector or Overflow or Underflow => true,
+                Bridge => b.Dir == d,
                 _ => false
             };
             if (feeds) mask |= bit;
@@ -46,22 +46,30 @@ public partial class Sector
     void DrawBelt(Conveyor belt, V p, float z, float fraction)
     {
         int mask = Connections(belt.Pos, belt.Dir);
-        if (belt.Item >= 0) mask |= Entry(belt.Input, belt.Dir);
-        float phase = ((game.Ticks % Session.Rate) + fraction) * belt.Speed / Session.Rate;
+        foreach (var parcel in belt.Cargo) mask |= Entry(parcel.Input, belt.Dir);
+        float phase = (belt.Phase + (belt.Moving ? fraction * belt.Speed : 0)) / Session.Rate;
         Track(belt.Kind, p, z, belt.Dir, mask, phase);
     }
 
     // Use the actual ingress of each item, even when two branches merge.
-    internal static V CargoPosition(Conveyor belt, float fraction)
+    static V OnTrack(Cell pos, int output, int input, float t)
     {
-        float t = Math.Clamp((belt.Progress + fraction * belt.Speed) / Session.Rate, 0, 1);
-        V p = belt.Center;
-        V exit = belt.Pos.Next(belt.Dir).Center - p;
-        V entry = belt.Pos.Next(belt.Input).Center - p;
-        if ((belt.Input & 1) == (belt.Dir & 1))
+        V p = pos.Center;
+        V exit = pos.Next(output).Center - p;
+        V entry = pos.Next(input).Center - p;
+        if ((input & 1) == (output & 1))
             return p + (t - .5f) * exit;
         var (sin, cos) = MathF.SinCos(t * MathF.PI / 2);
         return p + .5f * ((1 - cos) * exit - (1 - sin) * entry);
+    }
+
+    static V CargoPosition(Conveyor belt, Parcel parcel, float progress)
+    {
+        // The centre trails the leading edge, including the last part of the previous turn.
+        float t = (progress - Conveyor.Gap * .5f) / Session.Rate;
+        if (t < 0 && parcel.PreviousInput >= 0)
+            return OnTrack(belt.Pos.Next(parcel.Input + 2), parcel.Input, parcel.PreviousInput, 1 + t);
+        return OnTrack(belt.Pos, belt.Dir, parcel.Input, Math.Max(0, t));
     }
 
     void DrawCargo(float z, float fraction)
@@ -69,10 +77,16 @@ public partial class Sector
         // Separate pass so that the next tile never covers a parcel at the seam.
         foreach (var b in game.Buildings)
         {
-            if (b is not Conveyor { Item: >= 0 } belt) continue;
-            V p = ScreenAt(CargoPosition(belt, fraction));
-            Disc(p + new V(0, z * .035f), z * .196f, Rgb(8, 16, 30, 180));
-            Sprite("ore" + belt.Item, p, z * .46f);
+            if (b is not Conveyor belt) continue;
+            float limit = Session.Rate;
+            foreach (var parcel in belt.Cargo)
+            {
+                float progress = Math.Min(limit, parcel.Progress + fraction * belt.Speed);
+                limit = progress - Conveyor.Gap;
+                V p = ScreenAt(CargoPosition(belt, parcel, progress));
+                Disc(p + new V(0, z * .025f), z * .146f, Rgb(8, 16, 30, 180));
+                Sprite("ore" + parcel.Item, p, z * .335f);
+            }
         }
     }
 
@@ -88,14 +102,18 @@ public partial class Sector
             for (int input = 0; input < 4; input++)
             {
                 if (Entry(input, output) == 0) continue;
-                var belt = new Conveyor(Belt, new Cell(10, 10)) { Dir = output, Input = input };
+                var belt = new Conveyor(Belt, new Cell(10, 10)) { Dir = output };
                 V start = V.Lerp(belt.Center, belt.Pos.Next(input + 2).Center, .5f);
                 V end = V.Lerp(belt.Center, belt.Pos.Next(output).Center, .5f);
-                if (V.Distance(CargoPosition(belt, 0), start) > .001f)
+                if (V.Distance(OnTrack(belt.Pos, output, input, 0), start) > .001f)
                     throw new InvalidOperationException("Belt entry discontinuity");
-                belt.Progress = Session.Rate;
-                if (V.Distance(CargoPosition(belt, 0), end) > .001f)
+                if (V.Distance(OnTrack(belt.Pos, output, input, 1), end) > .001f)
                     throw new InvalidOperationException("Belt exit discontinuity");
+                var next = new Conveyor(Belt, belt.Pos.Next(output)) { Dir = (output + 1) % 4 };
+                var before = CargoPosition(belt, new(0, input, -1), Session.Rate);
+                var after = CargoPosition(next, new(0, output, input), 0);
+                if (V.Distance(before, after) > .001f)
+                    throw new InvalidOperationException("Cargo jumps across a bend");
             }
         GD.Print("GODOT_CONVEYORS_OK");
     }

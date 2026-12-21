@@ -8,6 +8,8 @@ public partial class Sector
     ImageTexture CreateOverview()
     {
         using var image = Image.CreateEmpty(Session.Size, Session.Size, false, Image.Format.Rgb8);
+        using var surface = Texture("surface").GetImage();
+        surface.Resize(Session.Size, Session.Size, Image.Interpolation.Bilinear);
         Color[] ores = [new("f79758"), new("bdd9ea"), new("152437"), new("ffe262"),
             new("82e8bf"), new("88a6ff"), new("68e6ff")];
         for (int y = 0; y < Session.Size; y++)
@@ -17,9 +19,9 @@ public partial class Sector
                 int ore = Ore.Symbols.IndexOf(tile);
                 image.SetPixel(x, y, ore >= 0 ? ores[ore] : tile switch
                 {
-                    '#' => Rgb(22, 39, 57),
+                    '#' => Colors.Black,
                     'R' => Amber,
-                    _ => Rgb(66, 99, 122)
+                    _ => surface.GetPixel(x, y).Darkened(.32f)
                 });
             }
         return ImageTexture.CreateFromImage(image);
@@ -38,7 +40,6 @@ public partial class Sector
         Outline(view.Intersection(map), 1, White);
         foreach (var building in game.Buildings)
             DrawCircle(Point(building.Center), building == game.Core ? 4 : 1.5f, Teal);
-        DrawCircle(Point(game.Spawn.Center), 3, Danger);
         foreach (var enemy in game.Enemies) DrawCircle(Point(enemy.Position), 2, Danger);
         DrawCircle(Point(game.Robot), 2.5f, Amber);
     }

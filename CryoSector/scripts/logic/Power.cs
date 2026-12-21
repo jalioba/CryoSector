@@ -86,16 +86,28 @@ public partial class Session
     public List<Wire> Manual = [], Wires = [];
     public List<Grid> Networks = [];
     public int[] Priority = [0, 1, 2];
+    public const int WireRange = 10;
+    bool FreePort(Building node) => node.Kind is not (Pole or Hub) || Manual.Count(w => w.Has(node)) < 8;
+
+    bool CanExtend(Cell start, Cell end) =>
+        At(start) is { Source: true } node && FreePort(node) &&
+        Vector2.Distance(node.Center, end.Center) <= WireRange;
+
+    public bool CanWire(Building from, Cell cell)
+    {
+        if (!from.Source || At(from.Pos) != from || !Inside(cell)) return false;
+        var to = At(cell);
+        if (Vector2.Distance(from.Center, to?.Center ?? cell.Center) > WireRange) return false;
+        if (to == null) return FreePort(from) && Valid(Pole, cell);
+        return to != from && to.Electric && (Manual.Any(w => w.Has(from) && w.Has(to)) ||
+            FreePort(from) && FreePort(to));
+    }
+
     public bool Connect(Building a, Building b)
     {
-        if (!Buildings.Contains(a) || !Buildings.Contains(b) || !a.Source || !b.Electric || a == b || Vector2.Distance(a.Center, b.Center) > 10)
-            return false;
+        if (At(b.Pos) != b || !CanWire(a, b.Pos)) return false;
         if (Manual.RemoveAll(w => w.Has(a) && w.Has(b)) == 0)
-        {
-            if (new[] { a, b }.Any(n => (n.Kind is Pole or Hub) && Manual.Count(w => w.Has(n)) >= 8))
-                return false;
             Manual.Add(new(a, b));
-        }
         dirty = true;
         return true;
     }

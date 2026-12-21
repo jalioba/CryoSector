@@ -42,7 +42,7 @@ public abstract partial class GameView : Control
     protected bool Hold => !Busy && (Click || Input.IsMouseButtonPressed(MouseButton.Left));
     protected bool Hit(Key key) => !Busy && pressed.Contains(key);
     protected bool Held(Key key) => !Busy && Input.IsPhysicalKeyPressed(key);
-    protected bool MousePressed(MouseButton button) => !Busy && down.Contains(button);
+    protected Vector2? RightPress, RightRelease;
     protected bool Over(float x, float y, float w, float h) => mouse.X >= x && mouse.Y >= y && mouse.X < x + w && mouse.Y < y + h;
     protected bool Over(Rect2 r) => r.HasPoint(G(mouse));
 
@@ -108,6 +108,11 @@ public abstract partial class GameView : Control
                 if (b.Pressed) pressPosition = b.Position;
                 else releasePosition = b.Position;
             }
+            if (b.ButtonIndex == MouseButton.Right)
+            {
+                if (b.Pressed) RightPress = b.Position;
+                else RightRelease = b.Position;
+            }
             (b.Pressed ? down : up).Add(b.ButtonIndex);
             if (b.Pressed) wheel += b.ButtonIndex switch { MouseButton.WheelUp => 1, MouseButton.WheelDown => -1, _ => 0 };
         }
@@ -133,7 +138,7 @@ public abstract partial class GameView : Control
         Origin(Vector2.Zero);
         Frame(Math.Min(.2f, elapsed));
         elapsed = 0;
-        pressPosition = releasePosition = null;
+        pressPosition = releasePosition = RightPress = RightRelease = null;
         pressed.Clear(); down.Clear(); up.Clear(); wheel = 0;
     }
     protected abstract void Frame(float dt);

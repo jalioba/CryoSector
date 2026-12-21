@@ -14,19 +14,55 @@ public record Plan(Kind Kind, Cell Pos, int Dir, Building? Old, Cell? Wire, bool
     public Vector2 Center => Pos.Center + new Vector2((All[Kind].Size - 1) * .5f);
     public bool Covers(Cell p) => p.X >= Pos.X && p.Y >= Pos.Y && p.X < Pos.X + All[Kind].Size && p.Y < Pos.Y + All[Kind].Size;
 }
+public readonly record struct SelectionArea(Cell Start, Cell End)
+{
+    public int Left => Math.Min(Start.X, End.X);
+    public int Top => Math.Min(Start.Y, End.Y);
+    public int Right => Math.Max(Start.X, End.X);
+    public int Bottom => Math.Max(Start.Y, End.Y);
+    public bool Intersects(Cell pos, int size) =>
+        pos.X <= Right && pos.X + size > Left && pos.Y <= Bottom && pos.Y + size > Top;
+}
+
 public partial class Session
 {
+    public const int DismantleTicks = Rate / 3;
+    readonly List<Building> demolition = [];
+    public bool DemolitionPaused { get; private set; }
+    public Building? ActiveDemolition => !DemolitionPaused && DismantleProgress > 0 && demolition.Count > 0
+        && Vector2.DistanceSquared(Robot, demolition[0].Center) <= 36 ? demolition[0] : null;
+    public IReadOnlyList<Building> Demolition => demolition;
+    public int DismantleProgress { get; private set; }
+
+    public void Dismantle(SelectionArea area)
+    {
+        Plans.RemoveAll(p => area.Intersects(p.Pos, All[p.Kind].Size));
+        var targets = Buildings.Where(b => b != Core && area.Intersects(b.Pos, b.Info.Size))
+                               .OrderBy(b => Vector2.DistanceSquared(Robot, b.Center)).ToArray();
+        if (targets.Length == 0) return;
+        demolition.AddRange(targets.Except(demolition));
+        Mining = null;
+        DemolitionPaused = false;
+    }
+
+    void ForgetTarget(Building b)
+    {
+        if (demolition.Count == 0) return;
+        if (demolition[0] == b) DismantleProgress = 0;
+        demolition.Remove(b);
+    }
+
     public List<Plan> Plans = [];
     public bool Valid(Kind k, Cell pos)
     {
         var old = At(pos);
-        bool upgrade = old != null && old.Pos == pos && ((old is Conveyor && (k == Cross || k == Fast && old.Kind == Belt)) ||
+        bool upgrade = old != null && !demolition.Contains(old) && old.Pos == pos && ((old is Conveyor && (k == Cross || k == Fast && old.Kind == Belt)) ||
             old is Drill && k > old.Kind && k <= Drill3);
         bool ore = false;
         foreach (var p in pos.Area(All[k].Size))
         {
             char t = Tile(p);
-            if (t == '#' || Vector2.Distance(Spawn.Center, p.Center) <= (k == Hub ? Rules.CoreRadius : Rules.BuildRadius)
+            if (t == '#' || Restricted(p.Center, k == Hub)
                 || k == Hub && t != '.' || k == Geo && t != 'R' || At(p) != null && !upgrade || Plans.Any(a => a.Covers(p)))
                 return false;
             ore |= Symbols.Contains(t);
@@ -35,7 +71,7 @@ public partial class Session
     }
     public bool Order(Kind k, Cell pos, int dir = 0, Cell? wire = null, bool steel = false)
     {
-        if (Core == null || k == Hub)
+        if (Core == null || k == Hub || wire is Cell start && (k != Pole || !CanExtend(start, pos)))
             return false;
         var old = At(pos);
         if (old is Conveyor && (k == Belt || k == Fast && old.Kind == Fast) && (old.Dir & 1) != (dir & 1))
@@ -61,12 +97,14 @@ public partial class Session
     }
     public void Resume()
     {
+        DemolitionPaused = false;
         Mining = null;
         foreach (var p in Plans)
             p.Active = true;
     }
     public void StopOrders()
     {
+        DemolitionPaused = true;
         foreach (var p in Plans)
             p.Active = false;
     }
@@ -95,6 +133,13 @@ public partial class Session
 
     void Work()
     {
+        if (!DemolitionPaused && demolition.Count > 0)
+        {
+            var b = demolition[0];
+            if (Fly(b.Center, 6) && ++DismantleProgress >= DismantleTicks)
+                Remove(b, true);
+            return;
+        }
         while (Plans.Count > 0)
         {
             Plan? target = null;
@@ -116,6 +161,12 @@ public partial class Session
             }
             if (target == null || !Fly(target.Center, 6))
                 return;
+            if (target.Wire is Cell start && !CanExtend(start, target.Pos))
+            {
+                Plans.Remove(target);
+                Tell("Нет свободного разъёма для опоры");
+                continue;
+            }
             var cost = Cost(target);
             Pay(cost);
             Plans.Remove(target);
@@ -133,12 +184,12 @@ public partial class Session
                     for (int i = 0; i < Stock.Length; i++)
                         Stock[i] = Math.Min(Limit(i), Stock[i] + belt.Paid[i]);
                     upgraded.Dir = belt.Dir;
-                    upgraded.Item = belt.Item;
-                    upgraded.Progress = belt.Progress;
-                    upgraded.Input = belt.Input;
+                    upgraded.Cargo.AddRange(belt.Cargo);
+                    upgraded.Phase = belt.Phase;
+                    upgraded.IntakeDelay = Math.Min(belt.IntakeDelay, Rate / upgraded.Speed);
                 }
-                else if (belt.Item >= 0)
-                    built.Trapped = (belt.Item, belt.Dir);
+                else if (belt.Cargo.Count > 0)
+                    built.Trapped = new(belt.Cargo.Select(parcel => (parcel.Item, belt.Dir)));
             }
             if (target.Wire is Cell pos && At(pos) is Building source)
                 Connect(source, built);

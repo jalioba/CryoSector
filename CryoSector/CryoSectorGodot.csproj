@@ -5,7 +5,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <EnableDynamicLoading>true</EnableDynamicLoading>
     <DisableTransitiveFrameworkReferenceDownloads>true</DisableTransitiveFrameworkReferenceDownloads>
-    <Version>0.5.0-dev</Version>
+    <Version>0.4.3</Version>
   </PropertyGroup>
   <ItemGroup>
     <Content Include="assets/sector/*.txt;assets/sector/*.json" CopyToOutputDirectory="PreserveNewest" />

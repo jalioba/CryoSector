@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://mnqlcwtcwyg1"
-path="res://.godot/imported/Split.png-c491674becf48a94ff1d0dcc77c5f9a9.ctex"
+uid="uid://cmj6bcwxnfbpa"
+path="res://.godot/imported/Bridge.png-bab5c78ec710d62534c15d6c5a87f22e.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/sector/sprites/Split.png"
-dest_files=["res://.godot/imported/Split.png-c491674becf48a94ff1d0dcc77c5f9a9.ctex"]
+source_file="res://assets/sector/sprites/Bridge.png"
+dest_files=["res://.godot/imported/Bridge.png-bab5c78ec710d62534c15d6c5a87f22e.ctex"]
 
 [params]
 

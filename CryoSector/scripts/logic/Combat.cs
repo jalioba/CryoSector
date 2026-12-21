@@ -61,7 +61,7 @@ public class Swarm(Cell spawn) : Enemy(spawn, 15, 2.5f, .5f)
     protected override int Attack() => 4;
 }
 
-public record Effect(Vector2 From, Vector2 To, Kind Type, int Start);
+public record Effect(Vector2 From, Vector2 To, Kind? Type, int Start);
 public abstract class Turret(Kind kind, Cell pos, int[] accepts, int perUnit, int limit, int fuelLimit, double rate, int damage) : Building(kind, pos)
 {
     public readonly int[] Accepts = accepts;
@@ -88,7 +88,7 @@ public abstract class Turret(Kind kind, Cell pos, int[] accepts, int perUnit, in
             Fuel.Add(r);
             return true;
         }
-        Warning = Names[r] + " · нужен фильтр";
+        Warning = Names[r] + " · нужен сортировщик";
         return false;
     }
     static int Pop(List<int> list, int priority)
@@ -190,6 +190,8 @@ public partial class Session
     public List<Effect> Effects = [];
     readonly Queue<(int Time, bool Quick)> pending = new();
     int robotReady, alarm;
+    readonly List<Cell> entrances = [];
+    readonly Random spawnRandom = new(42);
     void Paths()
     {
         // BFS от ядра один раз. Постройки не меняют маршрут, их ломают.
@@ -210,6 +212,10 @@ public partial class Session
             Next[n.X, n.Y] = p;
             queue.Enqueue(n);
         }
+        foreach (var p in new Cell(Spawn.X - 2, Spawn.Y - 2).Area(6))
+            if (Inside(p) && seen[p.X, p.Y] && Vector2.DistanceSquared(p.Center, SpawnCenter) <= 9)
+                entrances.Add(p);
+        if (entrances.Count == 0) throw new InvalidDataException("Нет пути от области появления до ядра");
     }
     public bool Visible(Vector2 from, Vector2 to)
     {
@@ -221,7 +227,7 @@ public partial class Session
     }
     public Enemy[] Targets(Vector2 from, int range) => Enemies.Where(e => e.Hp > 0 && Vector2.DistanceSquared(e.Position, from) <= range * range &&
         Visible(from, e.Position)).OrderBy(e => Vector2.DistanceSquared(e.Position, from)).ToArray();
-    public void Hit(Vector2 origin, Enemy e, int damage, Kind type)
+    public void Hit(Vector2 origin, Enemy e, int damage, Kind? type)
     {
         Effects.Add(new(origin, e.Position, type, Ticks));
         e.Hp -= damage;
@@ -231,9 +237,53 @@ public partial class Session
             Effects.Add(new(e.Position, e.Position, Hub, Ticks));
         }
     }
+    public const int RobotRange = 7;
+
+    void FireRobot(Vector2 aim)
+    {
+        var delta = aim - Robot;
+        if (Ticks < robotReady || delta.LengthSquared() < .00001f) return;
+        robotReady = Ticks + Rate;
+        var direction = Vector2.Normalize(delta);
+        float distance = RobotRange;
+        // Trace tile boundaries so a shot cannot cross even the corner of a cliff.
+        var cell = Cell.At(Robot);
+        int dx = Math.Sign(direction.X), dy = Math.Sign(direction.Y);
+        float stepX = dx == 0 ? float.PositiveInfinity : Math.Abs(1 / direction.X);
+        float stepY = dy == 0 ? float.PositiveInfinity : Math.Abs(1 / direction.Y);
+        float x = dx == 0 ? stepX : (cell.X + (dx > 0 ? 1 : 0) - Robot.X) / direction.X;
+        float y = dy == 0 ? stepY : (cell.Y + (dy > 0 ? 1 : 0) - Robot.Y) / direction.Y;
+        while (Math.Min(x, y) < distance)
+        {
+            float edge = Math.Min(x, y);
+            if (x == y && Tile(new(cell.X + dx, cell.Y)) == '#' && Tile(new(cell.X, cell.Y + dy)) == '#')
+            {
+                distance = edge;
+                break;
+            }
+            if (x == edge) { cell = new(cell.X + dx, cell.Y); x += stepX; }
+            if (y == edge) { cell = new(cell.X, cell.Y + dy); y += stepY; }
+            if (Tile(cell) == '#') { distance = edge; break; }
+        }
+
+        Enemy? target = null;
+        foreach (var enemy in Enemies)
+        {
+            var offset = enemy.Position - Robot;
+            float along = Vector2.Dot(offset, direction);
+            if (enemy.Hp <= 0 || along < 0 || along > distance || offset.LengthSquared() > RobotRange * RobotRange)
+                continue;
+            if ((offset - along * direction).LengthSquared() > .45f * .45f) continue;
+            distance = along;
+            target = enemy;
+        }
+        if (target != null) Hit(Robot, target, 3, null);
+        else Effects.Add(new(Robot, Robot + direction * distance, null, Ticks));
+        Sound?.Invoke("shot" + (Ticks / Rate % 3));
+    }
+
     void Combat()
     {
-        Effects.RemoveAll(e => Ticks - e.Start > 6);
         if (WaveIndex < Waves.Length && Clock >= NextWave * Rate)
         {
             var wave = Waves[WaveIndex++];
@@ -246,18 +296,14 @@ public partial class Session
         while (pending.TryPeek(out var entry) && entry.Time <= Clock)
         {
             pending.Dequeue();
-            Enemies.Add(entry.Quick ? new Swarm(Spawn) : new Crawler(Spawn));
+            var start = entrances[spawnRandom.Next(entrances.Count)];
+            Enemies.Add(entry.Quick ? new Swarm(start) : new Crawler(start));
         }
         if (Enemies.Count == 0)
             return;
         foreach (var b in Buildings)
         if (b is Turret gun)
             gun.Fire(this);
-        if (Ticks >= robotReady && Targets(Robot, 4).FirstOrDefault() is Enemy e)
-        {
-            Hit(Robot, e, 3, Belt);
-            robotReady = Ticks + Rate;
-        }
         Kills += Enemies.RemoveAll(e => e.Hp <= 0);
         float hp = Core!.Hp;
         foreach (var enemy in Enemies)

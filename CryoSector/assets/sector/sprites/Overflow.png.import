@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://btsxqv6q1kq66"
-path="res://.godot/imported/Medium.png-7fc7f2fc376f4b61bdbdc55df825d137.ctex"
+uid="uid://c3ulpuf1mbrg4"
+path="res://.godot/imported/Overflow.png-2f39cc86fb85f12f17f9e28df9730967.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/sector/sprites/Medium.png"
-dest_files=["res://.godot/imported/Medium.png-7fc7f2fc376f4b61bdbdc55df825d137.ctex"]
+source_file="res://assets/sector/sprites/Overflow.png"
+dest_files=["res://.godot/imported/Overflow.png-2f39cc86fb85f12f17f9e28df9730967.ctex"]
 
 [params]
 

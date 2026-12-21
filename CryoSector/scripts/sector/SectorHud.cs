@@ -8,11 +8,11 @@ using static CryoSector.Logic.Ore;
 public partial class Sector
 {
     static readonly Kind[][] Groups = [
-        [Belt,Fast,Cross,Split,Router,Filter,Sorter],
+        [Belt,Fast,Cross,Router,Selector,Overflow,Underflow,Bridge],
         [Cannon,Scatter,Rapid,Flame,Laser,Mortar,Missile,CopperWall,IronWall,BronzeWall],
-        [Kind.Buffer,Small,Medium,Large],[Drill1,Drill2,Drill3,Furnace],
+        [Drill1,Drill2,Drill3,Furnace],
         [Pole,Solar,Burner,Wind,Geo,Battery,Bank,Mender]];
-    static readonly string[] Tasks = ["Пролетите 5 клеток (WASD) и нажмите Alt","4 · Поставьте бур I на медь рядом с ядром",
+    static readonly string[] Tasks = ["Пролетите 5 клеток (WASD) и нажмите Alt","3 · Поставьте бур I на медь рядом с ядром",
         "1 · Проведите конвейер от бура к ядру","2 · Установите базовую турель",
         "Подайте 10 меди на турель по ленте","Заполните ещё одну базовую турель"];
     static readonly string[] Arrows = ["→", "↓", "←", "↑"];
@@ -41,7 +41,7 @@ public partial class Sector
         {
             AtPanel("Header", 0, 0);
             PanelTitle("Header", 0, 0, 36);
-            Text("ЛКМ  Установить ядро     ·     Красная зона закрыта     ·     Esc  Меню", 740, 23, 26);
+            Text("ЛКМ  Установить ядро     ·     Пунктир отмечает запрет     ·     Esc  Меню", 740, 23, 26);
             AtPanel("Brief", 44, 130);
             PanelTitle("Brief", 44, 130, 34);
             Text("Удержите ядро 10 волн.", 74, 215);
@@ -77,9 +77,13 @@ public partial class Sector
         if (selected != null) Inspector(selected);
         Palette();
         Origin(Godot.Vector2.Zero);
-        if (!blocked && !Overlay) Hover();
-        if (game.Ticks < game.NoticeUntil)
+        if (selectionStart != null)
+            Caption(blocked || !Session.Inside(cursor) ? "Вне поля · Снос отменится" : "Отпустите R для сноса   ·   Esc отменяет выбор", 102, Danger);
+        else if (!blocked && !Overlay) Hover();
+        if (selectionStart == null && game.Ticks < game.NoticeUntil)
             Caption(game.Notice, 102, Amber);
+        else if (selectionStart == null && game.DemolitionPaused && game.Demolition.Count > 0)
+            Caption("Снос приостановлен   ·   B продолжить", 102, Amber);
         if (paused) Caption("ПАУЗА   ·   Можно ставить чертежи", 146, Amber);
     }
 
@@ -100,15 +104,13 @@ public partial class Sector
         {
             Belt or Fast => k == Fast ? "6 клеток/с · Shift вся линия" : "4 клетки/с · колесо поворачивает",
             Cross => "Два независимых прямых потока",
-            Split => "Прямо и направо по долям",
-            Router => "По очереди на свободные ленты",
-            Filter => "По списку прямо или направо",
-            Sorter => "Три выхода по типу груза",
+            Router => "4 порта · по очереди на выходы",
+            Selector => "Выбранное прямо, прочее вбок",
+            Overflow => "Вбок, если прямо занято",
+            Underflow => "Прямо, если бока заняты",
+            Bridge => "Два конца → → через 2–6 клеток",
             >= Cannon and <= Missile => $"Огонь до {info.Range} кл. · нужны припасы",
             >= CopperWall and <= BronzeWall => "Задерживает противников",
-            Kind.Buffer => "Один ресурс · автовыгрузка",
-            >= Small and <= Large => "Увеличивает запас базы",
-            >= Drill1 and <= Drill3 => "Ставится на руду · выход на ленту",
             Furnace => "Медь + олово → бронза",
             Mender => $"Радиус {info.Range} кл. · {RepairStation.Rate} HP/с · по одной цели",
             Pole => "Связь 10 кл. · авто 4 кл. · 8 мест",
@@ -136,10 +138,13 @@ public partial class Sector
     {
         var b = game.At(cursor);
         int ore = Symbols.IndexOf(game.Tile(cursor));
-        string line = source != null ? "ЛЭП · выберите узел или лёд для опоры (3 меди)" :
+        string line = source != null ? "Отпустите ПКМ на узле или свободной клетке для опоры (3 меди)" :
             tool != null ? $"{All[tool.Value].Name}   {Arrows[Facing(cursor)]}   Колесо · поворот     Ctrl + колесо · выбор" :
             b != null ? $"{b.Info.Name}   {b.Hp:0}/{b.Info.Life} HP   ЛКМ · управление" :
-            ore >= 0 ? $"{Names[ore]}   ЛКМ · добывать роботом" : "1-5  строительство    ЛКМ по руде · добывать";
+            ore >= 0 ? $"{Names[ore]}   ЛКМ · добыча   Shift + ЛКМ · огонь" : "ЛКМ · огонь    1–4 · строительство";
+        if (source == null && tool == null && b is { Source: true }) line += "    ПКМ · провод";
+        if (source == null && tool == null && b != null && b != game.Core)
+            line += "    R · снос";
         if (b is Turret t)
             line += $"    Сырьё {t.Ammo.Count}   Топливо {t.Fuel.Count}";
         if (tool != null || source != null || b != null || ore >= 0)
@@ -172,12 +177,8 @@ public partial class Sector
             else Text("Нет повреждений в радиусе", 1462, 318, 24, Muted);
             return;
         }
-        if (b.Source && Button("Протянуть провод  ·  до 10 клеток", 1462, 190, 420))
-        {
-            source = b;
-            selected = null;
-            tool = null;
-        }
+        if (b.Source)
+            Text("Удерживайте ПКМ · провод до 10 клеток", 1462, 198, 20, Teal);
         if (b.Kind == Pole || b.Kind == Hub)
         {
             var grid = game.Networks.FirstOrDefault(g => g.Nodes.Contains(b));
@@ -213,55 +214,22 @@ public partial class Sector
                     _ => -1
                 };
         }
-        else if (b.Kind is Filter or Sorter or Kind.Buffer)
+        else if (b.Kind == Selector)
         {
-            bool filter = b.Kind == Filter, sort = b.Kind == Sorter;
-            string[] routes = ["прямо", "вправо", "—", "влево"];
-            for (int i = 0; i < 8; i++)
-            {
-                string value = sort ? b.Routes[i] < 0 ? "-" : routes[b.Routes[i]] : "";
-                if (Button(Names[i] + " " + value, 1458 + 214 * (i % 2), 205 + 68 * (i / 2), 207, 58, filter ? b.Routes[i] >= 0 : !sort && b.Select == i))
-                {
-                    if (sort)
-                        b.Routes[i] = b.Routes[i] switch
-                        {
-                            -1 => 0,
-                            0 => 1,
-                            1 => 3,
-                            _ => -1
-                        };
-                    else if (filter)
-                        b.Routes[i] = b.Routes[i] < 0 ? 0 : -1;
-                    else
-                        b.Select = i;
-                }
-            }
-            if (filter && Button(b.Invert ? "Выбранные направо" : "Выбранные прямо", 1462, 500, 420))
-                b.Invert = !b.Invert;
-            if (sort && Button("Остальные · " + (b.Select < 0 ? "стоп" : routes[b.Select]), 1462, 500, 420))
-                b.Select = b.Select switch
-                {
-                    -1 => 0,
-                    0 => 1,
-                    1 => 3,
-                    _ => -1
-                };
-            if (b.Kind == Kind.Buffer && Button("Автовыбор", 1462, 500, 420, 44, b.Select < 0))
-                b.Select = -1;
+            for (int i = 0; i < Names.Length; i++)
+                if (Button(Names[i], 1458 + 214 * (i % 2), 205 + 68 * (i / 2), 207, 58, b.Select == i))
+                    b.Select = i;
+            Text("Выбранный ресурс идёт прямо,", 1462, 502, 23);
+            Text("остальные — по бокам по очереди.", 1462, 538, 22);
         }
-        else if (b.Kind == Split)
+        else if (b.Kind == Bridge)
         {
-            Text($"Прямо {b.Share}%   Вправо {100 - b.Share}%", 1462, 229);
-            if (Button("- 5%", 1462, 288, 200))
-                b.Share = Math.Max(0, b.Share - 5);
-            if (Button("+ 5%", 1675, 288, 200))
-                b.Share = Math.Min(100, b.Share + 5);
-            if (Button("Поровну", 1462, 354, 420))
-                b.Share = 50;
-            if (Button("Приоритет прямо", 1462, 412, 420))
-                b.Share = 100;
-            if (Button("Приоритет вправо", 1462, 470, 420))
-                b.Share = 0;
+            Text("Два конца с одинаковой стрелкой", 1462, 220, 22);
+            Text("на одной линии в 2–6 клетках.", 1462, 258, 23);
+            Text("Ленты под пролётом независимы.", 1462, 296, 22);
+            for (int i = 0; i < 4; i++)
+                if (Button(Arrows[i], 1462 + 103 * i, 350, 92, 64, b.Dir == i))
+                    b.Dir = i;
         }
         else if (b is Conveyor)
         {
