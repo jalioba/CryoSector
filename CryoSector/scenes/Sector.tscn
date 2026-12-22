@@ -56,7 +56,7 @@ color = Color(0.039,0.098,0.161,0.949)
 offset_left = 1485.0
 offset_top = 130.0
 offset_right = 1870.0
-offset_bottom = 715.0
+offset_bottom = 470.0
 color = Color(0.039,0.098,0.161,0.949)
 
 [node name="Header" type="ColorRect" parent="BattleLayout"]
@@ -73,6 +73,15 @@ offset_right = 334.0
 offset_bottom = 118.0
 color = Color(0.027,0.063,0.102,0.91)
 
+[node name="Research" type="Button" parent="BattleLayout"]
+offset_left = 12.0
+offset_top = 124.0
+offset_right = 242.0
+offset_bottom = 166.0
+theme_override_fonts/font = ExtResource("2")
+theme_override_font_sizes/font_size = 16
+text = "T   Исследования"
+
 [node name="Minimap" type="ColorRect" parent="BattleLayout"]
 offset_left = 1760.0
 offset_top = 12.0
@@ -87,13 +96,6 @@ offset_right = 650.0
 offset_bottom = 1068.0
 color = Color(0.027,0.063,0.102,0.91)
 
-[node name="Footer" type="ColorRect" parent="BattleLayout"]
-offset_left = 1606.0
-offset_top = 1022.0
-offset_right = 1908.0
-offset_bottom = 1068.0
-color = Color(0.027,0.063,0.102,0.91)
-
 [node name="Inspector" type="ColorRect" parent="BattleLayout"]
 offset_left = 1443.0
 offset_top = 176.0
@@ -103,9 +105,9 @@ color = Color(0.027,0.063,0.102,0.91)
 
 [node name="Palette" type="ColorRect" parent="BattleLayout"]
 offset_left = 1606.0
-offset_top = 804.0
+offset_top = 854.0
 offset_right = 1908.0
-offset_bottom = 1018.0
+offset_bottom = 1068.0
 color = Color(0.027,0.063,0.102,0.91)
 
 [node name="Dialog" type="ColorRect" parent="BattleLayout"]
@@ -235,21 +237,3 @@ offset_bottom = 96.0
 theme_override_fonts/font = ExtResource("2")
 theme_override_font_sizes/font_size = 15
 text = "Меню"
-
-[node name="Follow" type="Button" parent="BattleLayout/Footer"]
-offset_left = 5.0
-offset_top = 4.0
-offset_right = 144.0
-offset_bottom = 42.0
-theme_override_fonts/font = ExtResource("2")
-theme_override_font_sizes/font_size = 15
-text = "К роботу"
-
-[node name="Build" type="Button" parent="BattleLayout/Footer"]
-offset_left = 148.0
-offset_top = 4.0
-offset_right = 297.0
-offset_bottom = 42.0
-theme_override_fonts/font = ExtResource("2")
-theme_override_font_sizes/font_size = 15
-text = "Достроить"

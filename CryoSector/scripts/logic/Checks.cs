@@ -12,9 +12,10 @@ internal static class Checks
             throw new InvalidOperationException(message);
         Console.WriteLine("OK   " + message);
     }
-    static Session Start()
+    static Session Start(bool fresh = false)
     {
         var s = new Session();
+        if (!fresh) s.RestoreResearch(Technology.Tree.Keys);
         if (!s.Land(new(49, 84)))
             throw new InvalidOperationException("landing");
         return s;
@@ -134,9 +135,7 @@ internal static class Checks
         s.Step();
         Check(s.ActiveDemolition == drill, "Second target in working range");
         s.Step(Vector2.UnitX);
-        RunFor(s, 1);
         Check(s.ActiveDemolition == null && s.Buildings.Contains(drill), "Manual flight suspends demolition");
-        s.Resume();
         RunFor(s, 1);
         Check(s.Buildings.Count == 1 && s.Buildings[0] == s.Core && s.Stock[Copper] == 115,
             "Dismantling refunds only remaining durability once");
@@ -215,6 +214,62 @@ internal static class Checks
         Check(starts.Count > 1, "First wave uses multiple entrances in six-cell disk");
     }
 
+    static void EnemyRoutes()
+    {
+        var s = Start();
+        var routes = new HashSet<Cell>();
+        for (int lane = 0; lane < 3; lane++)
+        {
+            var enemy = new Swarm(s.Spawn) { Lane = lane };
+            float before = s.Core!.Hp;
+            for (int tick = 0; tick < Session.Rate * 100 && s.Core.Hp == before; tick++)
+            {
+                enemy.Move(s);
+                if (tick == 16 * Session.Rate) routes.Add(Cell.At(enemy.Position));
+                if (s.Tile(Cell.At(enemy.Position)) == '#' || Math.Abs(enemy.Heading - enemy.PreviousHeading) > .321f)
+                    throw new InvalidOperationException("Enemy clipped terrain or snapped its heading");
+            }
+            Check(s.Core.Hp < before, $"Approach {lane} reaches the core");
+        }
+        Check(routes.Count > 1, "Enemies from one entrance split across the sector");
+
+        s = Start();
+        var walker = new Crawler(new(46, 85));
+        walker.Move(s);
+        s.Order(CopperWall, new(47, 85));
+        s.Step();
+        var wall = s.At(new(47, 85))!;
+        for (int i = 0; i < Session.Rate * 9; i++) walker.Move(s);
+        Check(wall.Hp == wall.Info.Life && s.Core!.Hp < 2000, "New wall is bypassed during a step");
+
+        s = Start();
+        var trapped = new Crawler(new(46, 85));
+        for (int d = 0; d < 4; d++) s.Order(CopperWall, new Cell(46, 85).Next(d));
+        s.Step();
+        for (int i = 0; i < Session.Rate; i++) trapped.Move(s);
+        Check(!s.ClearCorner(new(46, 85), new(47, 84)), "Cannot squeeze between two walls");
+        Check(s.Buildings.OfType<Wall>().Any(w => w.Hp < w.Info.Life), "Sealed route forces a breach");
+        s.Remove(s.At(new(46, 84))!, false);
+        for (int i = 0; i < 9 * Session.Rate; i++) trapped.Move(s);
+        Check(s.Core!.Hp < 2000, "Enemy abandons breach after a passage opens");
+
+        s = Start();
+        s.Order(Belt, new(45, 84));
+        s.Step();
+        var raider = new Crawler(new(46, 85)) { Raider = true };
+        for (int i = 0; i < 14 * Session.Rate; i++) raider.Move(s);
+        Check(s.At(new(45, 84)) == null && s.Core!.Hp < 2000, "Raider destroys a side target and resumes the march");
+
+        s = Start();
+        s.Order(Belt, new(44, 84));
+        s.Step();
+        raider = new Crawler(new(46, 85)) { Raider = true };
+        raider.Move(s);
+        s.Remove(s.At(new(44, 84))!, false);
+        for (int i = 0; i < 10 * Session.Rate; i++) raider.Move(s);
+        Check(s.Core!.Hp < 2000, "Raider resumes the march if its target disappears");
+    }
+
     static void WireOrders()
     {
         foreach (var kind in new[] { Battery, Bank, Burner, Solar, Wind })
@@ -247,17 +302,26 @@ internal static class Checks
         s.Step(aim: aim);
         Check(near.Hp == 37 && far.Hp == 40, "Shot hits first enemy along cursor direction");
         s.Enemies.Remove(near);
-        for (int i = 1; i < Session.Rate; i++) s.Step(aim: aim);
-        Check(far.Hp == 40, "Robot reloads for one second");
+        for (int i = 1; i < Session.Rate / 2; i++) s.Step(aim: aim);
+        Check(far.Hp == 40, "Robot reloads for half a second");
         s.Step(aim: aim);
         Check(far.Hp == 37, "Robot reaches seven cells");
         s = Start();
         var outside = new Crawler(new(58, 85));
+        var sounds = new List<string>();
+        s.Sound = sounds.Add;
         s.Enemies.Add(outside);
         s.Step(aim: aim);
         Check(outside.Hp == 40 && s.Effects.Single().To == s.Robot + 7 * Vector2.UnitX, "Miss stops at seven cells");
         RunFor(s, 1);
         Check(s.Effects.Count == 0, "Training clears shot effects");
+        s.Hit(s.Robot, outside, 40, Cannon);
+        s.Hit(s.Robot, outside, 1, Cannon);
+        Check(sounds.SequenceEqual(["robot", "boom"]), "Only the lethal hit triggers explosion audio");
+        for (int i = 0; i < 7; i++) s.Step();
+        Check(s.Effects.Count == 1 && s.Effects[0].Type == Hub, "Smoke outlasts the impact");
+        for (int i = 0; i < 15; i++) s.Step();
+        Check(s.Effects.Count == 0, "Explosion expires after smoke clears");
         s = Start();
         s.Map[85] = s.Map[85].Remove(52, 1).Insert(52, "#");
         s.Enemies.Add(near);
@@ -282,26 +346,41 @@ internal static class Checks
         WireOrders();
         Logistics();
         SpawnRegion();
-        var s = Start();
+        EnemyRoutes();
+        var s = Start(fresh: true);
         Check(s.FirstOutput(new(52, 85), 0) == 2, "New belt finds a core input");
         Check(s.FirstOutput(new(48, 84), 3, new(48, 85)) == 0, "Stroke end turns into adjacent core");
         Check(!s.Valid(Hub, new(45, 82)) && !s.Valid(Belt, s.Spawn), "Forbidden cells");
         for (int i = 0; i < 18; i++)
             s.Step(Vector2.UnitX);
-        s.Returned = true;
         s.Order(Drill1, new(46, 83));
         s.Order(Belt, new(48, 84));
         RunFor(s, 10);
         Check(s.Lesson == 3 && s.Delivered && s.Clock == 0, "Training, production and delivery");
+        s.Mining = new Cell(55, 83);
+        RunFor(s, 35);
+        s.Mining = null;
+        Check(s.Research(Overflow, _ => true), "Research the first gate from mined stock");
         SupplyRow(s, 47, 81, 50);
         RunFor(s, 55);
         Check(s.Lesson == -1 && s.Clock > 0, "Two supplied towers start preparation");
+        Check(s.Research(Drill2, _ => true), "Research drill II before upgrading");
         s.Order(Drill2, new(46, 83));
         RunFor(s, 65);
         SupplyRow(s, 46, 78, 49);
         RunFor(s, 60);
         Check(s.Buildings.OfType<Turret>().Count() == 5 && s.WaveIndex == 1, "Five towers from real production");
-        RunFor(s, 1200);
+        // Shield the supply lines and leave an approach covered by the two southern guns.
+        Check(s.Research(CopperWall, _ => true), "Research walls from production stock");
+        for (int x = 45; x <= 52; x++)
+        for (int y = 77; y <= 87; y++)
+        {
+            if (x == 52 && y is 84 or 85) continue;
+            if (x is 45 or 52 || y is 77 or 87) s.Order(CopperWall, new(x, y));
+        }
+        RunFor(s, 1);
+        Check(s.Buildings.OfType<Wall>().Count() == 32, "Copper perimeter protects ammunition supply");
+        RunFor(s, 1199);
         Check(s.Won && s.Kills == 456, $"Victory: kills={s.Kills} wave={s.WaveIndex} hp={s.Core!.Hp} time={s.Clock / 24} ore={s.Stock[0]}");
         s = Start();
         s.Lesson = -1;
@@ -310,12 +389,10 @@ internal static class Checks
         s = Start();
         s.Order(Fast, new(47, 85));
         s.Step();
+        Check(s.At(new(47, 85)) == null, "Unfunded plan waits");
         s.Stock[Aluminum] = 1;
         s.Step();
-        Check(s.At(new(47, 85)) == null, "Unfunded plan waits");
-        s.Resume();
-        s.Step();
-        Check(s.At(new(47, 85)) is Conveyor, "B resumes construction");
+        Check(s.At(new(47, 85)) is Conveyor, "Construction resumes automatically");
         s.Order(Belt, new(48, 85));
         s.Step();
         s.Stock[0] = 150;
@@ -370,8 +447,18 @@ internal static class Checks
             var enemy = new Crawler(new(50, 79));
             s.Enemies.Clear();
             s.Enemies.Add(enemy);
+            var nearby = new Crawler(new(49, 79));
+            if (k == Mortar) s.Enemies.Add(nearby);
+            s.Effects.Clear();
             gun.Fire(s);
             Check(enemy.Hp < 40, k + " damage");
+            var shots = s.Effects.Where(e => e.Type == k).ToArray();
+            Check(shots.Length == (k == Scatter ? 6 : 1) && shots.All(e => e.From == gun.Center && e.To == enemy.Position),
+                k + " shots originate at the firing turret");
+            if (k == Scatter)
+                Check(shots.Select(e => e.Pellet).SequenceEqual(Enumerable.Range(0, 6)), "Six separate pellet paths");
+            if (k == Mortar)
+                Check(nearby.Hp == nearby.Max - 50 && s.Effects.Count(e => e.Type == Hub && e.Start == s.Ticks + 5) == 2, "One shell damages both enemies");
         }
     }
 
@@ -549,19 +636,16 @@ internal static class Checks
         Array.Clear(s.Stock);
         s.Order(Belt, new(48, 84));
         s.Step();
-        Check(s.At(new(48, 84)) == null && !s.Plans.Single().Active, "Empty stock leaves a blueprint");
+        Check(s.At(new(48, 84)) == null && !s.Funded(s.Plans.Single()), "Empty stock leaves a blueprint");
         s.Stock[Copper] = 1;
-        s.Resume();
         s.Step();
         Check(s.At(new(48, 84)) is Conveyor && s.Stock.Sum() == 0, "Construction charges stock once");
         s.Remove(s.At(new(48, 84))!, true);
         Check(s.Stock[Copper] == 1, "Dismantling refunds construction");
         s.Order(Fast, new(48, 84));
         s.Step();
+        Check(s.At(new(48, 84)) == null && s.Plans.Count == 1, "Fast belt waits for aluminum");
         s.Stock[Aluminum] = 1;
-        RunFor(s, 1);
-        Check(s.At(new(48, 84)) == null && s.Plans.Count == 1, "Upgrade waits for B");
-        s.Resume();
         s.Step();
         Check(s.At(new(48, 84)) is Conveyor && s.Stock[Aluminum] == 0, "Upgrade charges once");
         s = Start();

@@ -18,10 +18,33 @@ public partial class Sector
     (Vector2 Camera, Vector2 Center, float Scale, bool Grid) lastView;
     void RefreshTerrain()
     {
-        var view = (camera, projectionCenter, pixelsPerCell, !Landing && (tool != null || source != null));
+        var view = (ViewCenter, projectionCenter, pixelsPerCell, !Landing && (tool != null || source != null));
         if (view == lastView) return;
         lastView = view;
         terrain.QueueRedraw();
+    }
+
+    ImageTexture? ground;
+    ImageTexture Ground()
+    {
+        if (ground != null) return ground;
+        // Three uniform 7×7 patches in the original 2400 px texture.
+        using var source = Texture("surface").GetImage();
+        const int size = 24;
+        using var result = Image.CreateEmpty(Session.Size * size, Session.Size * size, false, source.GetFormat());
+        for (int y = 0; y < Session.Size; y++)
+            for (int x = 0; x < Session.Size; x++)
+            {
+                var (u, v) = game.Floor[y][x] switch
+                {
+                    'i' => (58, 48),
+                    'r' => (16, 18),
+                    _ => (8, 36)
+                };
+                var patch = new Rect2I((u + x % 7) * size, (v + y % 7) * size, size, size);
+                result.BlitRect(source, patch, new Vector2I(x * size, y * size));
+            }
+        return ground = ImageTexture.CreateFromImage(result);
     }
 
     void DrawTerrain()
@@ -30,10 +53,10 @@ public partial class Sector
         terrain.DrawRect(new Rect2(0, 0, 1920, 1080), Rgb(12, 26, 41));
         float z = pixelsPerCell;
         var map = new Rect2(G(ScreenAt(Vector2.Zero)), Godot.Vector2.One * (Session.Size * z));
-        terrain.DrawTextureRect(Texture("surface"), map, false);
+        terrain.DrawTextureRect(Ground(), map, false);
         var cliffs = Texture("cliffs");
-        var start = Cell.At(camera - projectionCenter / z);
-        var end = Cell.At(camera + projectionCenter / z);
+        var start = Cell.At(ViewCenter - projectionCenter / z);
+        var end = Cell.At(ViewCenter + projectionCenter / z);
         for (int y = Math.Max(0, start.Y); y <= Math.Min(99, end.Y); y++)
             for (int x = Math.Max(0, start.X); x <= Math.Min(99, end.X); x++)
             {
@@ -147,7 +170,7 @@ public partial class Sector
             if (q.Kind is Belt or Fast) plannedBelts[q.Pos] = q.Old?.Dir ?? q.Dir;
         foreach (var q in game.Plans)
         {
-            var tint = WithAlpha(q.Active ? Colors.White : Amber, .54f);
+            var tint = WithAlpha(game.Funded(q) ? Colors.White : Amber, .54f);
             if (plannedBelts.TryGetValue(q.Pos, out int direction))
                 Track(q.Kind, ScreenAt(q.Center), z, direction, Connections(q.Pos, direction, true), 0, tint);
             else
@@ -174,8 +197,21 @@ public partial class Sector
             Line(ScreenAt(game.Robot), ScreenAt(mine.Center), 3, Teal);
         foreach (var e in game.Enemies)
         {
-            var p = ScreenAt(e.Position);
-            Sprite(e is Swarm ? "swarm" : "crawler", p, e is Swarm ? z * .85f : z * 1.22f);
+            var p = ScreenAt(Vector2.Lerp(e.Previous, e.Position, fraction));
+            float heading = Mathf.Lerp(e.PreviousHeading, e.Heading, fraction);
+            var forward = new Vector2(MathF.Cos(heading), MathF.Sin(heading));
+            bool scout = e is Swarm;
+            float beat = (game.Ticks + fraction) * (scout ? .29f : .18f) + e.Position.X + e.Position.Y;
+            float lift = .12f + .035f * MathF.Sin(beat);
+            string hull = scout ? "swarm" : "crawler";
+            float width = z * (scout ? .88f : 1.14f);
+            float angle = Mathf.RadToDeg(heading);
+            Sprite(hull, p + new Vector2(.055f, lift) * z, width, angle, Rgb(13, 16, 36, 102));
+            p += forward * (e.Strike * .19f * z);
+            p.Y -= (lift - .12f) * z;
+            Sprite(hull, p, width, angle);
+            if (e.Strike > 0)
+                Disc(p + forward * (.46f * width), z * .13f * e.Strike, Amber);
             if (e.Hp < e.Max)
                 Bar(p - new Vector2(z / 2, z * .65f), z, e.Hp / e.Max, Danger);
         }
@@ -185,12 +221,13 @@ public partial class Sector
             Ring(ScreenAt(game.Robot), 6 * z, WithAlpha(Teal, .65f));
         foreach (var fx in game.Effects)
         {
-            float t = (game.Ticks - fx.Start) / 6f;
+            if (game.Ticks < fx.Start) continue;
+            float t = (game.Ticks - fx.Start) / (float)fx.Lifetime;
+            float phase = Math.Min(1, t + fraction / fx.Lifetime);
             var a = ScreenAt(fx.From);
             var b = ScreenAt(fx.To);
             if (fx.Type == null)
             {
-                float phase = Math.Min(1, t + fraction / 6);
                 var tip = Vector2.Lerp(a, b, Math.Min(1, phase * 1.6f));
                 var tail = Vector2.Lerp(a, b, Math.Max(0, phase * 1.6f - .6f));
                 Line(tail, tip, z * .12f, WithAlpha(Amber, .55f));
@@ -198,20 +235,40 @@ public partial class Sector
                 Disc(tip, z * .09f, Amber);
             }
             else if (fx.Type == Hub)
-                Ring(b, z * (t + .3f), Amber);
-            else if (fx.Type == Laser)
-                Line(a, b, 5, Teal);
+            {
+                Explosion(b, z, phase, fx.Start);
+                continue;
+            }
             else
-                Disc(Vector2.Lerp(a, b, Math.Min(1, t * 2)), 5, Amber);
+            {
+                TurretShot(fx, a, b, z, phase);
+                continue;
+            }
             if (t >= .5f)
                 Disc(b, z * (1 - t) * .6f, WithAlpha(Amber, 1 - t));
         }
         if (game.Snow > 0)
         {
             DrawRect(new Rect2(0, 0, 1920, 1080), Rgb(24, 45, 77, (int)(game.Snow * 65)));
-            Snow(game.Snow, game.Ticks * Session.Dt);
+            Snow(game.Snow, (game.Ticks + fraction) * Session.Dt);
         }
     }
+    void Explosion(Vector2 center, float z, float age, int seed)
+    {
+        float spread = age * (2 - age);
+        for (int i = 0; i < 3; i++)
+        {
+            float angle = seed * .73f + i * MathF.Tau / 3;
+            var drift = new Vector2(MathF.Cos(angle), MathF.Sin(angle)) * (.68f * spread);
+            drift.Y -= .65f * age;
+            Sprite(i == 1 ? "fx/blackSmoke11" : "fx/blackSmoke04", center + z * drift,
+                z * (.45f + spread), Mathf.RadToDeg(angle + age), WithAlpha(White, .65f * (1 - age)));
+        }
+        if (age < .75f)
+            Sprite($"fx/explosion{(int)(age * 12):00}", center, z * (1 + spread * 1.4f),
+                Mathf.RadToDeg(seed * .73f), WithAlpha(White, Math.Min(1, (.75f - age) * 5)));
+    }
+
     void DrawShuttle(float z, float fraction)
     {
         var p = ScreenAt(game.Robot);

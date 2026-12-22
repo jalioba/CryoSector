@@ -7,7 +7,6 @@ namespace CryoSector.Logic;
 
 public record Plan(Kind Kind, Cell Pos, int Dir, Building? Old, Cell? Wire, bool Steel = false)
 {
-    public bool Active = true;
     public int[] Cost { get; } = Old is Drill
         ? All[Kind].Cost.Select((n, i) => n - Old.Info.Cost[i]).ToArray()
         : All[Kind].Cost;
@@ -28,8 +27,7 @@ public partial class Session
 {
     public const int DismantleTicks = Rate / 3;
     readonly List<Building> demolition = [];
-    public bool DemolitionPaused { get; private set; }
-    public Building? ActiveDemolition => !DemolitionPaused && DismantleProgress > 0 && demolition.Count > 0
+    public Building? ActiveDemolition => DismantleProgress > 0 && demolition.Count > 0
         && Vector2.DistanceSquared(Robot, demolition[0].Center) <= 36 ? demolition[0] : null;
     public IReadOnlyList<Building> Demolition => demolition;
     public int DismantleProgress { get; private set; }
@@ -42,7 +40,6 @@ public partial class Session
         if (targets.Length == 0) return;
         demolition.AddRange(targets.Except(demolition));
         Mining = null;
-        DemolitionPaused = false;
     }
 
     void ForgetTarget(Building b)
@@ -55,6 +52,7 @@ public partial class Session
     public List<Plan> Plans = [];
     public bool Valid(Kind k, Cell pos)
     {
+        if (!Known(k)) return false;
         var old = At(pos);
         bool upgrade = old != null && !demolition.Contains(old) && old.Pos == pos && ((old is Conveyor && (k == Cross || k == Fast && old.Kind == Belt)) ||
             old is Drill && k > old.Kind && k <= Drill3);
@@ -71,15 +69,15 @@ public partial class Session
     }
     public bool Order(Kind k, Cell pos, int dir = 0, Cell? wire = null, bool steel = false)
     {
-        if (Core == null || k == Hub || wire is Cell start && (k != Pole || !CanExtend(start, pos)))
+        if (!Known(k) || Core == null || k == Hub || wire is Cell start && (k != Pole || !CanExtend(start, pos)))
             return false;
         var old = At(pos);
         if (old is Conveyor && (k == Belt || k == Fast && old.Kind == Fast) && (old.Dir & 1) != (dir & 1))
             k = Cross;
+        if (k == Cross && !Known(k)) Tell("Перекрёсток закрыт · T — исследования");
         if (!Valid(k, pos))
             return false;
         Plans.Add(new(k, pos, dir, old, wire, steel));
-        Mining = null;
         return true;
     }
     public void UpgradeLine(Building start)
@@ -95,19 +93,8 @@ public partial class Session
                     todo.Enqueue(next);
         }
     }
-    public void Resume()
-    {
-        DemolitionPaused = false;
-        Mining = null;
-        foreach (var p in Plans)
-            p.Active = true;
-    }
-    public void StopOrders()
-    {
-        DemolitionPaused = true;
-        foreach (var p in Plans)
-            p.Active = false;
-    }
+    public bool Funded(Plan plan) => CanPay(Cost(plan));
+
     bool CanPay(int[] cost)
     {
         for (int i = 0; i < 8; i++)
@@ -133,7 +120,7 @@ public partial class Session
 
     void Work()
     {
-        if (!DemolitionPaused && demolition.Count > 0)
+        if (demolition.Count > 0)
         {
             var b = demolition[0];
             if (Fly(b.Center, 6) && ++DismantleProgress >= DismantleTicks)
@@ -146,21 +133,15 @@ public partial class Session
             float best = float.MaxValue;
             foreach (var p in Plans)
             {
-                if (!p.Active)
-                    continue;
-                if (!CanPay(Cost(p)))
-                {
-                    p.Active = false;
-                    continue;
-                }
+                if (!Funded(p)) continue;
                 float distance = Vector2.DistanceSquared(p.Center, Robot);
                 if (distance >= best || Enemies.Any(e => p.Covers(Cell.At(e.Position))))
                     continue;
                 target = p;
                 best = distance;
             }
-            if (target == null || !Fly(target.Center, 6))
-                return;
+            if (target == null) break;
+            if (!Fly(target.Center, 6)) return;
             if (target.Wire is Cell start && !CanExtend(start, target.Pos))
             {
                 Plans.Remove(target);
@@ -195,5 +176,6 @@ public partial class Session
                 Connect(source, built);
             Sound?.Invoke("build");
         }
+        Mine();
     }
 }

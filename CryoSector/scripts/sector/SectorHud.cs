@@ -11,8 +11,8 @@ public partial class Sector
         [Belt,Fast,Cross,Router,Selector,Overflow,Underflow,Bridge],
         [Cannon,Scatter,Rapid,Flame,Laser,Mortar,Missile,CopperWall,IronWall,BronzeWall],
         [Drill1,Drill2,Drill3,Furnace],
-        [Pole,Solar,Burner,Wind,Geo,Battery,Bank,Mender]];
-    static readonly string[] Tasks = ["Пролетите 5 клеток (WASD) и нажмите Alt","3 · Поставьте бур I на медь рядом с ядром",
+        [Pole,Solar,Burner,Wind,Battery,Bank,Mender]];
+    static readonly string[] Tasks = ["Пролетите 5 клеток (WASD или стрелки)","3 · Поставьте бур I на медь рядом с ядром",
         "1 · Проведите конвейер от бура к ядру","2 · Установите базовую турель",
         "Подайте 10 меди на турель по ленте","Заполните ещё одну базовую турель"];
     static readonly string[] Arrows = ["→", "↓", "←", "↑"];
@@ -48,17 +48,18 @@ public partial class Sector
             Text("Бирюзовые кольца отмечают", 74, 266, 25, Muted);
             Text("три площадки рядом с рудой.", 74, 297, 25, Muted);
             Text("Выберите свободные 3×3", 74, 352);
-            Text("на льду рядом с медью.", 74, 384);
+            Text("рядом с медью.", 74, 384);
             Sprite("Hub", new(130, 498), 104);
             Sprite("vein0", new(288, 498), 86);
             Text("Ядро", 102, 558);
             Text("Медь", 260, 558);
             AtPanel("Legend", 1485, 130);
             PanelTitle("Legend", 1485, 130, 29);
-            for (int r = 0; r < 8; r++)
+            int line = 0;
+            foreach (int r in new[] { Copper, Tin, Iron, Coal })
             {
-                Sprite(r == 7 ? "rift" : "vein" + r, new(1542, 234 + r * 60), 46);
-                Text(r == 7 ? "Разлом" : Names[r], 1590, 223 + r * 60);
+                Sprite("vein" + r, new(1542, 234 + line * 60), 46);
+                Text(Names[r], 1590, 223 + line++ * 60);
             }
             return;
         }
@@ -66,14 +67,6 @@ public partial class Sector
         Resources();
         Minimap();
         if (game.Lesson >= 0) Training();
-        AtPanel("Footer", 0, 0);
-        if (LayoutButton("Footer/Follow", 0, 0))
-        {
-            follow = true;
-            returnTime = .3f;
-            game.Returned = true;
-        }
-        if (LayoutButton("Footer/Build", 0, 0)) game.Resume();
         if (selected != null) Inspector(selected);
         Palette();
         Origin(Godot.Vector2.Zero);
@@ -82,8 +75,6 @@ public partial class Sector
         else if (!blocked && !Overlay) Hover();
         if (selectionStart == null && game.Ticks < game.NoticeUntil)
             Caption(game.Notice, 102, Amber);
-        else if (selectionStart == null && game.DemolitionPaused && game.Demolition.Count > 0)
-            Caption("Снос приостановлен   ·   B продолжить", 102, Amber);
         if (paused) Caption("ПАУЗА   ·   Можно ставить чертежи", 146, Amber);
     }
 
@@ -94,14 +85,13 @@ public partial class Sector
         Text(line, 976 - width / 2, y + 11, 22, color);
     }
 
-    void Description(Kind k)
+    static string Purpose(Kind k)
     {
         var info = All[k];
-        Origin(Godot.Vector2.Zero);
-        Box(945, 669, 493, 165 + 35 * Math.Max(1, info.Cost.Count(c => c > 0)));
-        Text(info.Name, 965, 689, 30, Teal);
-        string desc = k switch
+        return k switch
         {
+            Hub => "Хранит ресурсы и питает базу",
+            Drill1 or Drill2 or Drill3 => "Добывает руду под корпусом",
             Belt or Fast => k == Fast ? "6 клеток/с · Shift вся линия" : "4 клетки/с · колесо поворачивает",
             Cross => "Два независимых прямых потока",
             Router => "4 порта · по очереди на выходы",
@@ -120,7 +110,23 @@ public partial class Sector
             Burner => "До 100 Вт · подайте уголь",
             _ => "Запасает избыток энергии"
         };
-        Text(desc, 965, 735, 24);
+    }
+
+    void Description(Kind k)
+    {
+        var info = All[k];
+        Origin(Godot.Vector2.Zero);
+        Box(945, 669, 493, 165 + 35 * (game.Known(k) ? info.Cost : Technology.Tree[k].Cost).Count(c => c > 0));
+        Text(info.Name, 965, 689, 30, Teal);
+        if (!game.Known(k))
+        {
+            var tech = Technology.Tree[k];
+            Text("T · Открыть исследования", 965, 735, 24, Amber);
+            Text("Требуется " + All[tech.Parent].Name, 965, 773, 23, Muted);
+            Prices(tech.Cost, 965, 816);
+            return;
+        }
+        Text(Purpose(k), 965, 735, 24);
         Text($"{info.Size}×{info.Size}    {info.Life} HP    {info.Watts} Вт", 965, 773, 23, Muted);
         Prices(k == Belt && steel && game.Stock[Iron] > 0 ? Price(iron: 1) : info.Cost, 965, 816);
     }
@@ -249,8 +255,12 @@ public partial class Sector
             {
                 var upgrade = new Plan(b.Kind + 1, b.Pos, 0, b, null);
                 Prices(upgrade.Cost, 1462, 437);
-                if (Button("Улучшить на месте", 1462, 374, 420))
-                    game.Order(upgrade.Kind, b.Pos);
+                bool known = game.Known(upgrade.Kind);
+                if (Button(known ? "Улучшить на месте" : "Исследовать " + All[upgrade.Kind].Name, 1462, 374, 420))
+                {
+                    if (known) game.Order(upgrade.Kind, b.Pos);
+                    else OpenResearch(upgrade.Kind);
+                }
             }
         }
         else
@@ -282,6 +292,7 @@ public partial class Sector
         {
             Text($"Время  {Time(game.Clock / Session.Rate)}     Волна  {game.WaveIndex}/10", 626, 364, 32);
             Text($"Уничтожено  {game.Kills}     Ядро  {Math.Max(0, game.Core!.Hp / 2000):P0}", 626, 416, 32);
+            if (game.Won && Button("T   Исследования", 626, 462, 668, 54)) OpenResearch();
             if (Button("Начать заново", 626, 532, 668, 72))
                 Go("Sector");
             if (Button("К выбору уровня", 626, 626, 668, 72))

@@ -57,6 +57,6 @@ public abstract partial class GameView
             s.Fullscreen = !s.Fullscreen; Callable.From(ApplyMode).CallDeferred();
         }
         s.Snow = Toggle(3, "Снег на заставке", s.Snow);
-        if (dirty && !Hold) { Settings.Save(); dirty = false; }
+        if (dirty && !Hold) EndSettings();
     }
 }

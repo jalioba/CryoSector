@@ -8,6 +8,8 @@ public partial class Sector
 {
     void Status()
     {
+        Origin(Godot.Vector2.Zero);
+        if (LayoutButton("Research", 0, 0)) OpenResearch();
         AtPanel("Status", 0, 0);
         int seconds = game.Clock / Session.Rate;
         float hp = Math.Clamp(game.Core!.Hp / 2000, 0, 1);
@@ -101,25 +103,27 @@ public partial class Sector
         var group = Groups[category];
         int columns = category == 0 ? 4 : 5;
         int pitch = 290 / columns;
-        Kind? hint = null;
         for (int i = 0; i < group.Length; i++)
         {
             int x = 6 + i % columns * pitch, y = 44 + i / columns * 58;
             var k = group[i];
+            bool known = game.Known(k);
             if (Button("", x, y, pitch - 2, 56, tool == k))
             {
+                if (!known) { OpenResearch(k); return; }
                 tool = k;
                 manualDirection = false;
                 selected = null;
                 source = null;
             }
-            Sprite(k.ToString(), new(x + pitch / 2 - 1, y + 28), 43);
-            if (interactive && Over(x, y, pitch - 2, 56)) hint = k;
+            Sprite(k.ToString(), new(x + pitch / 2 - 1, y + 28), 43, tint: known ? White : LockedTint);
+            if (!known) DrawLock(x + pitch - 14, y + 43);
+            if (interactive && Over(x, y, pitch - 2, 56)) paletteHint = k;
         }
         var current = GetNode<Button>("BattleLayout/Palette/Category" + (category + 1));
         Text(label ?? current.Text, 12, 14, 21, Teal);
         if (tool == Belt && Button(steel ? "Железо → медь" : "Медная лента", 134, 5, 162, 34))
             steel = !steel;
-        if (hint != null) Description(hint.Value);
+        if (paletteHint is Kind hovered) Description(hovered);
     }
 }

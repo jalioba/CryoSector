@@ -16,16 +16,15 @@ public abstract partial class GameView : Control
     protected static V N(Vector2 p) => new(p.X, p.Y);
 
     static readonly Dictionary<string, Texture2D> sprites = [];
-    static readonly Dictionary<string, AudioStreamWav> sounds = [];
+    static readonly Dictionary<string, AudioStream> sounds = [];
     static bool initialized;
     Font font = null!;
     readonly Dictionary<string, AudioStreamPlayer> players = [];
     readonly HashSet<Key> pressed = [];
-    readonly HashSet<MouseButton> down = [], up = [];
     protected V mouse;
     Vector2 origin, pointer;
     Vector2? pressPosition, releasePosition;
-    protected bool ReleaseOver(Rect2 r) => Released && r.HasPoint((releasePosition ?? pointer) - origin);
+    protected bool ReleaseOver(Rect2 r) => !Busy && releasePosition is { } point && r.HasPoint(point - origin);
     protected virtual void UpdateGame(float dt) { }
 
     // Shift rendering and hit testing together when a panel moves in the scene.
@@ -37,8 +36,8 @@ public abstract partial class GameView : Control
     }
     protected float wheel;
     protected bool Busy => leaving || fade > 0;
-    protected bool Click => !Busy && down.Contains(MouseButton.Left);
-    protected bool Released => !Busy && up.Contains(MouseButton.Left);
+    protected bool Click => !Busy && pressPosition.HasValue;
+    protected bool Released => !Busy && releasePosition.HasValue;
     protected bool Hold => !Busy && (Click || Input.IsMouseButtonPressed(MouseButton.Left));
     protected bool Hit(Key key) => !Busy && pressed.Contains(key);
     protected bool Held(Key key) => !Busy && Input.IsPhysicalKeyPressed(key);
@@ -113,7 +112,6 @@ public abstract partial class GameView : Control
                 if (b.Pressed) RightPress = b.Position;
                 else RightRelease = b.Position;
             }
-            (b.Pressed ? down : up).Add(b.ButtonIndex);
             if (b.Pressed) wheel += b.ButtonIndex switch { MouseButton.WheelUp => 1, MouseButton.WheelDown => -1, _ => 0 };
         }
     }
@@ -139,21 +137,30 @@ public abstract partial class GameView : Control
         Frame(Math.Min(.2f, elapsed));
         elapsed = 0;
         pressPosition = releasePosition = RightPress = RightRelease = null;
-        pressed.Clear(); down.Clear(); up.Clear(); wheel = 0;
+        pressed.Clear(); wheel = 0;
     }
     protected abstract void Frame(float dt);
 
     protected void Play(string id)
     {
-        if (DisplayServer.GetName() == "headless") return;
+        if (DisplayServer.GetName() == "headless" || Settings.Current.SfxVolume <= 0) return;
         if (!players.TryGetValue(id, out var player))
         {
             if (!sounds.TryGetValue(id, out var stream))
-                sounds[id] = stream = GD.Load<AudioStreamWav>($"res://assets/sector/sounds/{id}.wav");
+                sounds[id] = stream = GD.Load<AudioStream>($"res://assets/sector/sounds/{id}.ogg");
             players[id] = player = new AudioStreamPlayer { Stream = stream };
             AddChild(player);
         }
-        player.VolumeDb = Mathf.LinearToDb(Math.Max(.00001f, Settings.Current.SfxVolume));
+        // Several turrets can fire on the same tick. Keep one attack per sound.
+        if (player.Playing && player.GetPlaybackPosition() < .045f) return;
+        float gain = id switch
+        {
+            "wave" or "cannon" => -15,
+            "boom" or "heavy" or "laser" or "research" => -11,
+            "robot" or "rapid" => -8,
+            _ => -7
+        };
+        player.VolumeDb = Mathf.LinearToDb(Settings.Current.SfxVolume) + gain;
         player.Play();
     }
 
@@ -177,10 +184,11 @@ public abstract partial class GameView : Control
         DrawSetTransform(origin);
     }
 
-    protected void Sprite(string id, V center, float size, float angle = 0, Color? tint = null)
+    protected void Sprite(string id, V center, float size, float angle = 0, Color? tint = null, bool keepAspect = false)
     {
         var texture = Texture(id);
         var half = new Vector2(size / 2, size / 2);
+        if (keepAspect) half.Y *= (float)texture.GetHeight() / texture.GetWidth();
         if (angle != 0) DrawSetTransform(origin + G(center), Mathf.DegToRad(angle));
         DrawTextureRect(texture, new Rect2((angle == 0 ? G(center) : Vector2.Zero) - half, half * 2), false, tint ?? White);
         if (angle != 0) DrawSetTransform(origin);
@@ -215,13 +223,29 @@ public abstract partial class GameView : Control
         DrawSetTransform(origin);
     }
 
+    SubViewport? snowLayer;
+    ShaderMaterial snowMaterial = null!;
+
     protected void Snow(float amount, float time)
     {
-        for (int i = 0; i < (int)(amount * 360); i++)
+        if (snowLayer == null)
         {
-            float x = (i * 271.31f + time * (25 + amount * 100)) % 1920;
-            float y = (i * 163.1f + time * (45 + i % 80)) % 1080;
-            Line(new(x, y), new(x + amount * 6, y + 4), 1 + i % 3, Rgb(226, 248, 255, 140));
+            snowMaterial = new ShaderMaterial
+            {
+                Shader = GD.Load<Shader>("res://assets/sector/rain_and_snow_shader.gdshader")
+            };
+            snowLayer = new SubViewport
+            {
+                Size = new(1920, 1080), TransparentBg = true, Disable3D = true,
+                GuiDisableInput = true
+            };
+            AddChild(snowLayer);
+            snowLayer.AddChild(new ColorRect { Size = new(1920, 1080), Material = snowMaterial });
         }
+        snowMaterial.SetShaderParameter("intensity", amount);
+        snowMaterial.SetShaderParameter("time", time);
+        // Draw between the world and HUD. No viewport updates during clear weather.
+        snowLayer.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
+        DrawTexture(snowLayer.GetTexture(), Vector2.Zero);
     }
 }

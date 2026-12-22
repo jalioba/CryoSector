@@ -15,43 +15,6 @@ public class Wall(Kind kind, Cell pos) : Building(kind, pos)
     };
 }
 
-public abstract class Enemy(Cell spawn, float hp, float speed, float period)
-{
-    public Vector2 Position = spawn.Center;
-    Cell cell = spawn;
-    public float Hp = hp;
-    public readonly float Max = hp;
-    float timer, carry;
-    protected abstract int Attack();
-    public void Move(Session s)
-    {
-        var next = s.Next[cell.X, cell.Y];
-        if (s.At(next) is Building target)
-        {
-            timer += Session.Dt;
-            if (timer + 1e-6 >= period)
-            {
-                timer -= period;
-                target.Hp -= target is Wall wall ? wall.Absorb(Attack(), false) : Attack();
-                if (target.Hp <= 0)
-                    s.Remove(target, false);
-            }
-            return;
-        }
-        timer = 0;
-        var delta = next.Center - Position;
-        float step = speed * Session.Dt + carry;
-        carry = 0;
-        if (delta.Length() <= step + .00001f)
-        {
-            carry = Math.Max(0, step - delta.Length());
-            cell = next;
-            Position = cell.Center;
-        }
-        else
-            Position += Vector2.Normalize(delta) * step;
-    }
-}
 public class Crawler(Cell spawn) : Enemy(spawn, 40, 1, 1)
 {
     protected override int Attack() => 12;
@@ -61,7 +24,14 @@ public class Swarm(Cell spawn) : Enemy(spawn, 15, 2.5f, .5f)
     protected override int Attack() => 4;
 }
 
-public record Effect(Vector2 From, Vector2 To, Kind? Type, int Start);
+public record Effect(Vector2 From, Vector2 To, Kind? Type, int Start, int Pellet = 0, float? AimDegrees = null)
+{
+    public static int FlightTicks(Kind? type) => type switch
+    {
+        Mortar or Missile => 5, Rapid => 2, Cannon or Scatter or Flame => 3, _ => 0
+    };
+    public int Lifetime => Type switch { Hub => 18, Mortar or Missile => 9, Rapid => 4, _ => 6 };
+}
 public abstract class Turret(Kind kind, Cell pos, int[] accepts, int perUnit, int limit, int fuelLimit, double rate, int damage) : Building(kind, pos)
 {
     public readonly int[] Accepts = accepts;
@@ -130,7 +100,13 @@ public abstract class Turret(Kind kind, Cell pos, int[] accepts, int perUnit, in
         var aim = targets[0].Position - Center;
         Angle = MathF.Atan2(aim.Y, aim.X) * 180 / MathF.PI;
         Shoot(s, targets, damage * multiplier);
-        s.Sound?.Invoke("shot" + (s.Ticks % 3));
+        s.Sound?.Invoke(Kind switch
+        {
+            Rapid => "rapid",
+            Laser => "laser",
+            Missile or Mortar => "heavy",
+            _ => "cannon"
+        });
     }
     protected virtual void Shoot(Session s, Enemy[] targets, int damage) => s.Hit(Center, targets[0], damage, Kind);
     protected Enemy[] Cone(Enemy[] targets)
@@ -160,7 +136,7 @@ public class Shotgun(Cell p) : Turret(Scatter, p, [Iron, Tin], 2, 10, 0, 1, 5)
     {
         var cone = Cone(targets);
         for (int i = 0; i < 6; i++)
-            s.Hit(Center, cone[i % cone.Length], damage, Kind);
+            s.Hit(Center, cone[i % cone.Length], damage, Kind, i, Angle);
     }
 }
 public class Flamethrower(Cell p) : Turret(Flame, p, [Copper], 6, 10, 30, 3, 6)
@@ -168,7 +144,7 @@ public class Flamethrower(Cell p) : Turret(Flame, p, [Copper], 6, 10, 30, 3, 6)
     protected override void Shoot(Session s, Enemy[] targets, int damage)
     {
         foreach (var e in Cone(targets).Take(3))
-            s.Hit(Center, e, damage, Kind);
+            s.Hit(Center, e, damage, Kind, aimDegrees: Angle);
     }
 }
 public class MortarGun(Cell p) : Turret(Mortar, p, [Iron, Bronze], 1, 8, 4, .4, 50)
@@ -179,41 +155,23 @@ public class MortarGun(Cell p) : Turret(Mortar, p, [Iron, Bronze], 1, 8, 4, .4, 
         base.Shoot(s, targets, damage);
         foreach (var e in s.Targets(target.Position, 2))
             if (e != target && s.Visible(Center, e.Position))
-                s.Hit(target.Position, e, damage / 2, Kind);
+                s.Damage(e, damage / 2, Kind);
     }
 }
 
 public partial class Session
 {
-    public Cell[,] Next = new Cell[Size, Size];
     public List<Enemy> Enemies = [];
     public List<Effect> Effects = [];
     readonly Queue<(int Time, bool Quick)> pending = new();
     int robotReady, alarm;
     readonly List<Cell> entrances = [];
-    readonly Random spawnRandom = new(42);
+    readonly Random spawnRandom = new(42), roleRandom = new(93);
     void Paths()
     {
-        // BFS от ядра один раз. Постройки не меняют маршрут, их ломают.
-        var seen = new bool[Size, Size];
-        var queue = new Queue<Cell>();
-        foreach (var p in Core!.Pos.Area(3))
-        {
-            seen[p.X, p.Y] = true;
-            queue.Enqueue(p);
-        }
-        while (queue.TryDequeue(out var p))
-        for (int i = 0; i < 4; i++)
-        {
-            var n = p.Next(i);
-            if (Tile(n) == '#' || seen[n.X, n.Y])
-                continue;
-            seen[n.X, n.Y] = true;
-            Next[n.X, n.Y] = p;
-            queue.Enqueue(n);
-        }
+        var field = RouteField(1);
         foreach (var p in new Cell(Spawn.X - 2, Spawn.Y - 2).Area(6))
-            if (Inside(p) && seen[p.X, p.Y] && Vector2.DistanceSquared(p.Center, SpawnCenter) <= 9)
+            if (Inside(p) && field[p.X, p.Y] != int.MaxValue && Vector2.DistanceSquared(p.Center, SpawnCenter) <= 9)
                 entrances.Add(p);
         if (entrances.Count == 0) throw new InvalidDataException("Нет пути от области появления до ядра");
     }
@@ -227,14 +185,20 @@ public partial class Session
     }
     public Enemy[] Targets(Vector2 from, int range) => Enemies.Where(e => e.Hp > 0 && Vector2.DistanceSquared(e.Position, from) <= range * range &&
         Visible(from, e.Position)).OrderBy(e => Vector2.DistanceSquared(e.Position, from)).ToArray();
-    public void Hit(Vector2 origin, Enemy e, int damage, Kind? type)
+    public void Hit(Vector2 origin, Enemy e, int damage, Kind? type, int pellet = 0, float? aimDegrees = null)
     {
-        Effects.Add(new(origin, e.Position, type, Ticks));
+        Effects.Add(new(origin, e.Position, type, Ticks, pellet, aimDegrees));
+        Damage(e, damage, type);
+    }
+
+    // Splash damage belongs to the original shell and emits no extra shots.
+    internal void Damage(Enemy e, int damage, Kind? type)
+    {
         e.Hp -= damage;
         if (e.Hp <= 0 && e.Hp + damage > 0)
         {
             Sound?.Invoke("boom");
-            Effects.Add(new(e.Position, e.Position, Hub, Ticks));
+            Effects.Add(new(e.Position, e.Position, Hub, Ticks + Effect.FlightTicks(type)));
         }
     }
     public const int RobotRange = 7;
@@ -243,7 +207,7 @@ public partial class Session
     {
         var delta = aim - Robot;
         if (Ticks < robotReady || delta.LengthSquared() < .00001f) return;
-        robotReady = Ticks + Rate;
+        robotReady = Ticks + Rate / 2;
         var direction = Vector2.Normalize(delta);
         float distance = RobotRange;
         // Trace tile boundaries so a shot cannot cross even the corner of a cliff.
@@ -279,7 +243,7 @@ public partial class Session
         }
         if (target != null) Hit(Robot, target, 3, null);
         else Effects.Add(new(Robot, Robot + direction * distance, null, Ticks));
-        Sound?.Invoke("shot" + (Ticks / Rate % 3));
+        Sound?.Invoke("robot");
     }
 
     void Combat()
@@ -297,7 +261,10 @@ public partial class Session
         {
             pending.Dequeue();
             var start = entrances[spawnRandom.Next(entrances.Count)];
-            Enemies.Add(entry.Quick ? new Swarm(start) : new Crawler(start));
+            Enemy enemy = entry.Quick ? new Swarm(start) : new Crawler(start);
+            enemy.Lane = roleRandom.Next(3);
+            enemy.Raider = roleRandom.Next(4) == 0;
+            Enemies.Add(enemy);
         }
         if (Enemies.Count == 0)
             return;

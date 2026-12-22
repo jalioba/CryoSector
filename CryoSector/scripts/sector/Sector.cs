@@ -11,6 +11,7 @@ public partial class Sector : GameView
     public override void _Ready()
     {
         base._Ready();
+        CryoSector.Data.ResearchFile.Load(game);
         game.Sound = Play;
         AddChild(terrain);
         terrain.Draw += DrawTerrain;
@@ -31,7 +32,7 @@ public partial class Sector : GameView
         bool Over(Rect2 rect) => rect.HasPoint(point);
         if (Over(Area("Header"))) return true;
         if (Landing) return Over(Area("Brief")) || Over(Area("Legend"));
-        return Over(Area("Status")) || Over(Area("Minimap")) || Over(PaletteBounds()) || Over(Area("Footer"))
+        return Over(Area("Research")) || Over(Area("Status")) || Over(Area("Minimap")) || Over(PaletteBounds())
             || selected != null && Over(Area("Inspector"))
             || game.Lesson >= 0 && Over(Area("Training"));
     }
@@ -49,7 +50,7 @@ public partial class Sector : GameView
         if (category != 1 || tool != Cannon) throw new InvalidOperationException("Defense category failed");
         Choose(1);
         if (category != -1 || tool != null) throw new InvalidOperationException("Palette did not collapse");
-        string[] panels = ["Header", "Status", "Minimap", "Palette", "Footer", "Training"];
+        string[] panels = ["Header", "Status", "Research", "Minimap", "Palette", "Training"];
         CheckBounds(panels.Select(Area).ToArray(), new Rect2(0, 0, 1920, 1080), .10f);
         var buttons = Enumerable.Range(1, Groups.Length)
             .Select(i => GetNode<Button>($"BattleLayout/Palette/Category{i}").GetRect());
@@ -67,7 +68,6 @@ public partial class Sector : GameView
     internal bool Land(Cell center)
     {
         if (!game.Land(new Cell(center.X - 1, center.Y - 1))) return false;
-        camera = game.Robot;
         Play("build");
         return true;
     }
@@ -75,9 +75,9 @@ public partial class Sector : GameView
     Kind? tool;
     int category = -1, lastCategory, dir;
     bool manualDirection;
-    bool follow = true, paused, menu, settings, steel, blocked, painting;
-    float zoom = 1, elapsed, edge, returnTime;
-    Vector2 camera = new(50), lastMouse;
+    bool paused, menu, settings, steel, blocked, painting;
+    float zoom = 1, elapsed;
+    Vector2 ViewCenter => Landing ? new(Session.Size / 2f) : game.Robot;
     Cell cursor, last;
     Vector2 Middle => Landing ? N(Area("Map").GetCenter()) : new(960, 540);
     static readonly Cell[] Sites = [new(20, 60), new(80, 60), new(50, 85)];
@@ -85,8 +85,8 @@ public partial class Sector : GameView
     float CellScale => Landing ? Math.Min(Area("Map").Size.X, Area("Map").Size.Y) / Session.Size : 40 * zoom;
     Vector2 projectionCenter;
     float pixelsPerCell;
-    Vector2 ScreenAt(Vector2 p) => projectionCenter + (p - camera) * pixelsPerCell;
-    bool Overlay => menu || settings || game.Lost || game.Won;
+    Vector2 ScreenAt(Vector2 p) => projectionCenter + (p - ViewCenter) * pixelsPerCell;
+    bool Overlay => researching || menu || settings || game.Lost || game.Won;
 
     Cell? selectionStart;
     SelectionArea SelectionBox => new(selectionStart ?? cursor, cursor);
@@ -110,6 +110,16 @@ public partial class Sector : GameView
     {
         dt = Math.Min(dt, .2f);
 
+        if (researching)
+        {
+            if (Hit(Key.T) || Hit(Key.Escape)) researching = false;
+            return;
+        }
+        if (!Landing && !menu && !settings && !game.Lost && Hit(Key.T))
+        {
+            OpenResearch(paletteHint);
+            return;
+        }
         if (!Busy && !game.Lost && !game.Won && Hit(Key.Escape))
         {
             if (selectionStart != null) selectionStart = null;
@@ -125,13 +135,13 @@ public partial class Sector : GameView
             source = null;
         blocked = !live || PointerOnPanel(G(mouse));
         if (live && !Landing)
-            Controls(dt);
-        Cell CellAt(Vector2 point) => Cell.At(camera + (point - Middle) / CellScale);
-        cursor = CellAt(mouse);
+            Controls();
+        Vector2 WorldAt(Vector2 point) => ViewCenter + (point - Middle) / CellScale;
+        cursor = Cell.At(WorldAt(mouse));
         bool right = RightPress.HasValue;
         if (live && !Landing && RightPress is { } press)
         {
-            var start = PointerOnPanel(press) ? null : game.At(CellAt(N(press)));
+            var start = PointerOnPanel(press) ? null : game.At(Cell.At(WorldAt(N(press))));
             selected = null;
             tool = null;
             painting = manualDirection = false;
@@ -157,7 +167,7 @@ public partial class Sector : GameView
         {
             if (RightRelease is { } release)
             {
-                var end = CellAt(N(release));
+                var end = Cell.At(WorldAt(N(release)));
                 if (!PointerOnPanel(release) && Session.Inside(end)) FinishWire(source, end);
                 source = null;
             }
@@ -187,19 +197,16 @@ public partial class Sector : GameView
                 selected = firing ? null : b;
                 if (!firing && b == null && ore)
                 {
-                    game.StopOrders();
                     game.Mining = cursor;
                 }
             }
         }
         if (firing)
         {
-            if (Click) pendingAim = camera + (mouse - Middle) / CellScale;
+            if (Click) pendingAim = WorldAt(mouse);
             game.Mining = null;
         }
-        if (blocked)
-            painting = false;
-        if (!Hold) painting = false;
+        if (blocked || !Hold) painting = false;
         if (live && !Landing && !paused && !Overlay)
         {
             elapsed += dt;
@@ -208,7 +215,7 @@ public partial class Sector : GameView
             while (elapsed >= Session.Dt)
             {
                 var previous = game.Robot;
-                var shot = pendingAim ?? (firing ? camera + (mouse - Middle) / CellScale : (Vector2?)null);
+                var shot = pendingAim ?? (firing ? WorldAt(mouse) : (Vector2?)null);
                 pendingAim = null;
                 game.Step(move, shot);
                 var velocity = game.Robot - previous;
@@ -228,45 +235,27 @@ public partial class Sector : GameView
         }
         if (selected != null && !game.Buildings.Contains(selected))
             selected = null;
-        if (!Landing && follow)
-        {
-            camera = returnTime <= 0 ? game.Robot : Vector2.Lerp(camera, game.Robot, Math.Min(1, dt / returnTime));
-            returnTime -= dt;
-        }
-        ClampCamera();
-        lastMouse = mouse;
         projectionCenter = Middle; pixelsPerCell = CellScale;
         RefreshTerrain();
     }
 
     protected override void Frame(float dt)
     {
+        paletteHint = null;
         World();
-        Hud(!Overlay && !Busy && source == null && selectionStart == null && wasLanding == Landing);
-        if (Overlay && !Busy)
-            Dialog();
+        if (researching) DrawResearch();
+        else
+        {
+            Hud(!Overlay && !Busy && source == null && selectionStart == null && wasLanding == Landing);
+            if (!researching && Overlay && !Busy) Dialog();
+        }
         Origin(Godot.Vector2.Zero);
     }
     int Axis(Key a, Key b) => Held(a) || Held(b) ? 1 : 0;
-    void ClampCamera()
-    {
-        if (Landing)
-            return;
-        Vector2 half = (Middle - new Vector2(490, 214)) / CellScale;
-        camera = Vector2.Clamp(camera, half, new Vector2(100) - half);
-    }
-    void Controls(float dt)
+    void Controls()
     {
         if (Hit(Key.Space))
             paused = !paused;
-        if (Hit(Key.B))
-            game.Resume();
-        if (Hit(Key.Alt))
-        {
-            follow = true;
-            returnTime = .3f;
-            game.Returned = true;
-        }
         if (Hit(Key.Tab))
             TogglePalette();
         for (int i = 0; i < Groups.Length; i++)
@@ -276,24 +265,7 @@ public partial class Sector : GameView
             zoom = Math.Min(2, zoom + .25f);
         if (Hit(Key.Minus) || Hit(Key.KpSubtract))
             zoom = Math.Max(.5f, zoom - .25f);
-        if (blocked)
-        {
-            if (Click && Over(Area("Minimap")))
-            {
-                follow = false;
-                var map = Area("Minimap").Grow(-4);
-                camera = N((G(mouse) - map.Position) / map.Size) * Session.Size;
-                ClampCamera();
-            }
-            if (Input.IsMouseButtonPressed(MouseButton.Middle))
-            {
-                follow = false;
-                camera -= (mouse - lastMouse) / CellScale;
-                ClampCamera();
-            }
-            return;
-        }
-        if (source != null) return;
+        if (blocked || source != null) return;
         int wheel = Math.Sign(this.wheel);
         if (wheel != 0)
         {
@@ -301,7 +273,10 @@ public partial class Sector : GameView
             {
                 var list = Groups[category];
                 manualDirection = false;
-                tool = list[(Array.IndexOf(list, tool ?? Hub) + wheel + list.Length) % list.Length];
+                int index = Array.IndexOf(list, tool ?? Hub);
+                do index = (index + wheel + list.Length) % list.Length;
+                while (!game.Known(list[index]));
+                tool = list[index];
             }
             else
             {
@@ -309,24 +284,6 @@ public partial class Sector : GameView
                 dir = (dir + wheel + 4) % 4;
             }
         }
-        if (Input.IsMouseButtonPressed(MouseButton.Middle))
-        {
-            follow = false;
-            camera -= (mouse - lastMouse) / CellScale;
-        }
-        else
-        {
-            Vector2 scroll = new(mouse.X < 12 ? -1 : mouse.X > 1908 ? 1 : 0, mouse.Y < 16 ? -1 : mouse.Y > 1064 ? 1 : 0);
-            if (scroll != default)
-            {
-                follow = false;
-                edge = Math.Min(1, edge + dt * 5);
-                camera += Vector2.Normalize(scroll) * 15 * dt * edge;
-            }
-            else
-                edge = 0;
-        }
-        ClampCamera();
     }
     void FinishWire(Building from, Cell end)
     {

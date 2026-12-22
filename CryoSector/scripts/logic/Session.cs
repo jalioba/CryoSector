@@ -10,6 +10,7 @@ public partial class Session
 {
     public const int Size = 100, Rate = 24;
     public const float Dt = 1f / Rate;
+    public readonly string[] Floor = File.ReadAllLines(PathOf("level1_floor.txt"));
     public readonly string[] Map = File.ReadAllLines(PathOf("level1.txt"));
     public readonly Cell Spawn;
     // Even diameter: the centre lies between four cells.
@@ -40,7 +41,7 @@ public partial class Session
     const int CoreCapacity = 480;
     public int Lesson = -1;
     public float Distance;
-    public bool Returned, Delivered;
+    public bool Delivered;
     public int Ticks, Clock, Kills, WaveIndex, WeatherIndex;
     public float Snow;
     public int Sky => Rules.Weather[WeatherIndex][1];
@@ -58,7 +59,9 @@ public partial class Session
 
     public Session()
     {
-        if (Map.Length != Size || Map.Any(s => s.Length != Size || s.Any(c => !(".#SR" + Symbols).Contains(c))) ||
+        if (Floor.Length != Size || Floor.Any(row => row.Length != Size || row.Any(c => !".ir".Contains(c))))
+            throw new InvalidDataException("level1_floor.txt — нужны 100 строк по 100 символов из . i r");
+        if (Map.Length != Size || Map.Any(s => s.Length != Size || s.Any(c => !".#SMFTC".Contains(c))) ||
            Map.Sum(s => s.Count(c => c == 'S')) != 1)
             throw new InvalidDataException("Неверная карта сектора 1");
         int y = Array.FindIndex(Map, s => s.Contains('S'));
@@ -99,6 +102,7 @@ public partial class Session
         };
         b.Dir = dir;
         Buildings.Add(b);
+        InvalidateRoutes();
         if (b is RepairStation station) stations.Add(station);
         foreach (var c in pos.Area(b.Info.Size))
             grid[c.X, c.Y] = b;
@@ -110,6 +114,7 @@ public partial class Session
     {
         if (b == Core || !Buildings.Remove(b))
             return;
+        InvalidateRoutes();
         foreach (var c in b.Pos.Area(b.Info.Size))
             grid[c.X, c.Y] = null;
         foreach (var station in stations)
@@ -131,22 +136,8 @@ public partial class Session
     }
 
     double mined;
-    public void Step(Vector2 move = default, Vector2? aim = null)
+    void Mine()
     {
-        if (Core == null || Lost || Won)
-            return;
-        Ticks++;
-        Effects.RemoveAll(e => Ticks - e.Start > 6);
-        if (aim is Vector2 point) FireRobot(point);
-        if (move != default)
-        {
-            StopOrders();
-            Mining = null;
-            var start = Robot;
-            Robot = Vector2.Clamp(Robot + Vector2.Normalize(move) * 8 * Dt, new(.5f), new(Size - .5f));
-            Distance += Vector2.Distance(start, Robot);
-        }
-        Work();
         if (Mining is Cell p)
         {
             int r = Symbols.IndexOf(Tile(p));
@@ -159,6 +150,24 @@ public partial class Session
                     mined = Deposit(r) ? mined - 1 : 1;
             }
         }
+    }
+
+    public void Step(Vector2 move = default, Vector2? aim = null)
+    {
+        if (Core == null || Lost || Won)
+            return;
+        Ticks++;
+        Effects.RemoveAll(e => Ticks - e.Start > e.Lifetime);
+        if (aim is Vector2 point) FireRobot(point);
+        if (move != default)
+        {
+            DismantleProgress = 0;
+            Mining = null;
+            var start = Robot;
+            Robot = Vector2.Clamp(Robot + Vector2.Normalize(move) * 8 * Dt, new(.5f), new(Size - .5f));
+            Distance += Vector2.Distance(start, Robot);
+        }
+        else Work();
         bool training = Lesson >= 0;
         if (!training)
         {
@@ -176,7 +185,7 @@ public partial class Session
         {
             bool done = Lesson switch
             {
-                0 => Distance >= 5 && Returned,
+                0 => Distance >= 5,
                 1 => Buildings.OfType<Drill>().Any(d => d.Streams.Any(stream => stream.Resource == Copper)),
                 2 => Delivered,
                 3 => Buildings.Any(b => b.Kind == Cannon),

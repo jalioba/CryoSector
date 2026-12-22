@@ -1,0 +1,19 @@
+Kenney (https://kenney.nl) — CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/)
+sprites/fx/explosion*, sprites/fx/blackSmoke* — Smoke Particles, Explosion and Black smoke
+
+sounds/click.ogg — kenney_interface-sounds/Audio/select_001.ogg
+sounds/build.ogg — kenney_sci-fi-sounds/Audio/impactMetal_004.ogg
+sounds/remove.ogg — kenney_sci-fi-sounds/Audio/doorOpen_000.ogg
+sounds/research.ogg — kenney_interface-sounds/Audio/confirmation_003.ogg
+sounds/alarm.ogg — kenney_interface-sounds/Audio/error_003.ogg
+sounds/wave.ogg — kenney_digital-audio/Audio/lowDown.ogg
+sounds/robot.ogg — kenney_sci-fi-sounds/Audio/laserSmall_000.ogg
+sounds/rapid.ogg — kenney_sci-fi-sounds/Audio/laserSmall_003.ogg
+sounds/cannon.ogg — kenney_sci-fi-sounds/Audio/laserRetro_002.ogg
+sounds/laser.ogg — kenney_sci-fi-sounds/Audio/laserLarge_003.ogg
+sounds/heavy.ogg — kenney_sci-fi-sounds/Audio/lowFrequency_explosion_001.ogg
+sounds/boom.ogg — kenney_sci-fi-sounds/Audio/explosionCrunch_000.ogg
+
+Bullet-and-shoot (provided artwork, no license file included)
+sprites/fx/boltNN.png — sprites_-_lasers_bullets_1_66v2.5/Laser Sprites/NN.png
+sprites/fx/muzzleN.png — muzzle_flashs/muzzle_flashs/m_N.png
