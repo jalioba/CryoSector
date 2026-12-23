@@ -43,17 +43,19 @@ public class Grid
             room += Math.Min(cap / 100, (cap - b.Energy) * Session.Rate);
         }
         double need = Math.Max(0, Demand + room - Output);
-        foreach (var b in burners)
+        // Allocate limited fuel first so the remaining generators can share the deficit.
+        static double Available(Building b) => b.Bin[Coal] > 0 ? 100 : Math.Min(100, b.Energy * Session.Rate);
+        burners.Sort((a, b) => Available(a).CompareTo(Available(b)));
+        for (int i = 0; i < burners.Count && need > 0; i++)
         {
-            double load = Math.Min(100, need / burners.Count);
-            if (load <= 0)
-                continue;
+            var b = burners[i];
+            double load = Math.Min(Available(b), need / (burners.Count - i));
             if (b.Energy * Session.Rate < load && b.Bin[Coal] > 0)
             {
                 b.Bin[Coal]--;
                 b.Energy += 100;
             }
-            load = Math.Min(load, b.Energy * Session.Rate);
+            need -= load;
             b.Energy = Math.Max(0, b.Energy - load / Session.Rate);
             Output += load;
         }

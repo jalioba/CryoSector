@@ -1,0 +1,94 @@
+[gd_scene format=3]
+
+[ext_resource type="Theme" path="res://scenes/Interface.tres" id="1"]
+
+[node name="SettingsPanel" type="ColorRect"]
+offset_right = 1920.0
+offset_bottom = 1080.0
+theme = ExtResource("1")
+color = Color(0.01, 0.03, 0.06, 0.72)
+
+[node name="Card" type="Panel" parent="."]
+offset_left = 566.0
+offset_top = 235.0
+offset_right = 1354.0
+offset_bottom = 845.0
+
+[node name="Title" type="Label" parent="Card"]
+offset_left = 48.0
+offset_top = 36.0
+offset_right = 735.0
+offset_bottom = 100.0
+theme_override_font_sizes/font_size = 39
+theme_override_colors/font_color = Color(0, 0.863, 0.784, 1)
+text = "Настройки"
+
+[node name="Rows" type="GridContainer" parent="Card"]
+offset_left = 48.0
+offset_top = 140.0
+offset_right = 740.0
+offset_bottom = 432.0
+theme_override_constants/h_separation = 24
+theme_override_constants/v_separation = 24
+columns = 3
+
+[node name="MusicTitle" type="Label" parent="Card/Rows"]
+custom_minimum_size = Vector2(275, 54)
+text = "Музыка"
+vertical_alignment = 1
+
+[node name="Music" type="HSlider" parent="Card/Rows"]
+size_flags_horizontal = 3
+step = 5.0
+value = 70.0
+scrollable = false
+
+[node name="MusicValue" type="Label" parent="Card/Rows"]
+custom_minimum_size = Vector2(78, 0)
+text = "70%"
+horizontal_alignment = 2
+
+[node name="SfxTitle" type="Label" parent="Card/Rows"]
+custom_minimum_size = Vector2(275, 54)
+text = "Звуковые эффекты"
+vertical_alignment = 1
+
+[node name="Sfx" type="HSlider" parent="Card/Rows"]
+size_flags_horizontal = 3
+step = 5.0
+value = 70.0
+scrollable = false
+
+[node name="SfxValue" type="Label" parent="Card/Rows"]
+custom_minimum_size = Vector2(78, 0)
+text = "70%"
+horizontal_alignment = 2
+
+[node name="FullscreenTitle" type="Label" parent="Card/Rows"]
+custom_minimum_size = Vector2(275, 54)
+text = "Полный экран"
+vertical_alignment = 1
+
+[node name="Fullscreen" type="Button" parent="Card/Rows"]
+toggle_mode = true
+text = "ВЫКЛ"
+
+[node name="FullscreenGap" type="Control" parent="Card/Rows"]
+
+[node name="SnowTitle" type="Label" parent="Card/Rows"]
+custom_minimum_size = Vector2(275, 54)
+text = "Снег на заставке"
+vertical_alignment = 1
+
+[node name="Snow" type="Button" parent="Card/Rows"]
+toggle_mode = true
+text = "ВЫКЛ"
+
+[node name="SnowGap" type="Control" parent="Card/Rows"]
+
+[node name="Close" type="Button" parent="Card"]
+offset_left = 48.0
+offset_top = 492.0
+offset_right = 740.0
+offset_bottom = 562.0
+text = "Назад"

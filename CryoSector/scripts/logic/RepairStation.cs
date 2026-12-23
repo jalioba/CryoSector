@@ -29,14 +29,16 @@ public sealed class RepairStation(Cell pos) : Building(Kind.Mender, pos)
         }
     }
 
-    internal void Restore()
+    internal void Restore(Session session)
     {
         if (Target is not { } b || Efficiency <= 0) return;
+        float before = b.Hp;
         b.Hp += (float)(Speed / Session.Rate);
         if (b.Info.Life - b.Hp < .005f)
         {
             b.Hp = b.Info.Life;
             Target = null;
         }
+        if (b is Conveyor) session.BeltHealthChanged(before, b.Hp);
     }
 }

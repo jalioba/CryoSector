@@ -14,7 +14,7 @@ public partial class Sector
     }
     // Godot retains this CanvasItem between frames. The 10,000 landing
     // tiles only need a new draw list if the view changes.
-    readonly Node2D terrain = new() { ShowBehindParent = true };
+    Node2D terrain = null!;
     (Vector2 Camera, Vector2 Center, float Scale, bool Grid) lastView;
     void RefreshTerrain()
     {
@@ -94,7 +94,7 @@ public partial class Sector
         if (overZone || !Landing && game.Restricted(game.Robot, false))
         {
             var center = G(ScreenAt(game.SpawnCenter));
-            float radius = (Landing ? Rules.CoreRadius : Rules.BuildRadius) * z;
+            float radius = (Landing ? game.Rules.CoreRadius : game.Rules.BuildRadius) * z;
             float step = Mathf.Tau / Math.Max(16, Mathf.RoundToInt(radius * Mathf.Tau / 32));
             for (float a = 0; a < Mathf.Tau - .001f; a += step)
                 DrawArc(center, radius, zoneAngle + a, zoneAngle + a + step * .62f, 5, Rgb(255, 45, 49), 4, true);

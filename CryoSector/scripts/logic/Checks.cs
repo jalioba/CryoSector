@@ -4,7 +4,7 @@ using static CryoSector.Logic.Ore;
 
 namespace CryoSector.Logic;
 
-internal static class Checks
+internal static partial class Checks
 {
     static void Check(bool ok, string message)
     {
@@ -343,10 +343,13 @@ internal static class Checks
     public static void Run()
     {
         RobotShots();
+        CombatAndPower();
+        FileRecovery();
         WireOrders();
         Logistics();
         SpawnRegion();
         EnemyRoutes();
+        BeltRoutes();
         var s = Start(fresh: true);
         Check(s.FirstOutput(new(52, 85), 0) == 2, "New belt finds a core input");
         Check(s.FirstOutput(new(48, 84), 3, new(48, 85)) == 0, "Stroke end turns into adjacent core");

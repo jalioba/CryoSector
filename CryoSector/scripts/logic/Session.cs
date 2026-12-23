@@ -10,8 +10,11 @@ public partial class Session
 {
     public const int Size = 100, Rate = 24;
     public const float Dt = 1f / Rate;
-    public readonly string[] Floor = File.ReadAllLines(PathOf("level1_floor.txt"));
-    public readonly string[] Map = File.ReadAllLines(PathOf("level1.txt"));
+    public readonly string[] Floor, Map;
+    public readonly Balance Rules;
+    public readonly Wave[] Waves;
+    public const int StartingCopper = 120, StartingIron = 30;
+    public float CoreHealth => Core == null ? 0 : Math.Clamp(Core.Hp / Core.Info.Life, 0, 1);
     public readonly Cell Spawn;
     // Even diameter: the centre lies between four cells.
     public Vector2 SpawnCenter => new(Spawn.X + 1, Spawn.Y + 1);
@@ -37,7 +40,7 @@ public partial class Session
             mining = value;
         }
     }
-    public int[] Stock = Price(120, 30);
+    public int[] Stock = Price(StartingCopper, StartingIron);
     const int CoreCapacity = 480;
     public int Lesson = -1;
     public float Distance;
@@ -57,13 +60,19 @@ public partial class Session
         NoticeUntil = Ticks + 72;
     }
 
-    public Session()
+    public Session() : this(PathOf) { }
+
+    internal Session(Func<string, string> path)
     {
+        Rules = SectorFiles.Balance(path);
+        Waves = SectorFiles.Waves(path, Rules);
+        Floor = SectorFiles.Lines(path, $"level{SectorNumber}_floor.txt");
+        Map = SectorFiles.Lines(path, $"level{SectorNumber}.txt");
         if (Floor.Length != Size || Floor.Any(row => row.Length != Size || row.Any(c => !".ir".Contains(c))))
-            throw new InvalidDataException("level1_floor.txt — нужны 100 строк по 100 символов из . i r");
+            throw new InvalidMapException($"Слой поверхности должен иметь размер {Size}×{Size} и содержать только . i r");
         if (Map.Length != Size || Map.Any(s => s.Length != Size || s.Any(c => !".#SMFTC".Contains(c))) ||
            Map.Sum(s => s.Count(c => c == 'S')) != 1)
-            throw new InvalidDataException("Неверная карта сектора 1");
+            throw new InvalidMapException($"Нужна карта {Size}×{Size} с одной точкой S и символами . # M F T C");
         int y = Array.FindIndex(Map, s => s.Contains('S'));
         Spawn = new(Map[y].IndexOf('S'), y);
     }
@@ -83,9 +92,17 @@ public partial class Session
         if (Core != null || !Valid(Hub, pos))
             return false;
         Core = Add(Hub, pos, 0);
+        if (!FindEntrances())
+        {
+            var rejected = Core;
+            Core = null;
+            Remove(rejected, false);
+            Tell("Нет пути до ядра. Выберите другую площадку.");
+            return false;
+        }
+        NoticeUntil = 0;
         Robot = Core.Center;
         Lesson = 0;
-        Paths();
         return true;
     }
     Building Add(Kind kind, Cell pos, int dir)
@@ -129,7 +146,7 @@ public partial class Session
         }
         if (salvage)
         {
-            for (int i = 0; i < 8; i++)
+            for (int i = 0; i < Stock.Length; i++)
                 Stock[i] = Math.Min(Limit(i), Stock[i] + (int)(b.Paid[i] * b.Hp / b.Info.Life));
             Sound?.Invoke("remove");
         }
@@ -179,7 +196,7 @@ public partial class Session
         Snow += Math.Clamp(weather - Snow, -Dt / 3, Dt / 3);
         foreach (var station in stations) station.Acquire(Buildings);
         Power();
-        foreach (var station in stations) station.Restore();
+        foreach (var station in stations) station.Restore(this);
         Transport();
         if (training)
         {

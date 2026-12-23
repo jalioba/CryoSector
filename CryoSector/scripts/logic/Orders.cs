@@ -97,14 +97,14 @@ public partial class Session
 
     bool CanPay(int[] cost)
     {
-        for (int i = 0; i < 8; i++)
+        for (int i = 0; i < cost.Length; i++)
         if (cost[i] > Stock[i])
             return false;
         return true;
     }
     void Pay(int[] cost)
     {
-        for (int i = 0; i < 8; i++)
+        for (int i = 0; i < cost.Length; i++)
             Stock[i] -= cost[i];
     }
     bool Fly(Vector2 target, float range)

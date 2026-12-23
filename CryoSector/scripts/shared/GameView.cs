@@ -18,7 +18,7 @@ public abstract partial class GameView : Control
     static readonly Dictionary<string, Texture2D> sprites = [];
     static readonly Dictionary<string, AudioStream> sounds = [];
     static bool initialized;
-    Font font = null!;
+    protected Font font = null!;
     readonly Dictionary<string, AudioStreamPlayer> players = [];
     readonly HashSet<Key> pressed = [];
     protected V mouse;
@@ -35,9 +35,9 @@ public abstract partial class GameView : Control
         DrawSetTransform(origin);
     }
     protected float wheel;
+    protected bool SettingsOpen => settingsPanel?.Visible == true;
     protected bool Busy => leaving || fade > 0;
     protected bool Click => !Busy && pressPosition.HasValue;
-    protected bool Released => !Busy && releasePosition.HasValue;
     protected bool Hold => !Busy && (Click || Input.IsMouseButtonPressed(MouseButton.Left));
     protected bool Hit(Key key) => !Busy && pressed.Contains(key);
     protected bool Held(Key key) => !Busy && Input.IsPhysicalKeyPressed(key);
@@ -66,7 +66,12 @@ public abstract partial class GameView : Control
             }
             ApplyMode();
         }
-        font = GD.Load<Font>("res://assets/fonts/JetBrainsMonoNL-Bold.ttf");
+        frame = GetThemeStylebox("panel", "Panel");
+        compact = GetThemeStylebox("compact", "Panel");
+        key = GetThemeStylebox("normal", "Button");
+        lit = GetThemeStylebox("hover", "Button");
+        focus = GetThemeStylebox("focus", "Button");
+        font = GetThemeDefaultFont();
         fade = reveal ? 1 : 0;
         reveal = false;
         curtain = new ColorRect { Color = new Color(0, 0, 0, fade), Size = new(1920, 1080), MouseFilter = MouseFilterEnum.Ignore, ZIndex = 100 };
@@ -79,9 +84,20 @@ public abstract partial class GameView : Control
             GetWindow().Mode = Settings.Current.Fullscreen ? Window.ModeEnum.Fullscreen : Window.ModeEnum.Windowed;
     }
 
+    protected bool RequirePlayer()
+    {
+        if (Profiles.Local.Active != null) return true;
+        Hide();
+        SetProcess(false);
+        SetProcessInput(false);
+        Go("Main");
+        return false;
+    }
+
     protected void Go(string name, int level = -1)
     {
         if (Busy) return;
+        if (name != "Main" && Profiles.Local.Active == null) return;
         Selection = level; leaving = true;
         var tween = CreateTween();
         tween.TweenProperty(curtain, "color:a", 1f, .2);
@@ -95,6 +111,15 @@ public abstract partial class GameView : Control
     public override void _Input(InputEvent e)
     {
         if (Busy) return;
+        if (SettingsOpen)
+        {
+            if (e.IsActionPressed("ui_cancel"))
+            {
+                EndSettings();
+                GetViewport().SetInputAsHandled();
+            }
+            return;
+        }
         if (e is InputEventKey { Pressed: true, Echo: false } k)
         {
             pressed.Add(k.PhysicalKeycode);
@@ -199,28 +224,37 @@ public abstract partial class GameView : Control
     protected void Disc(V p, float radius, Color color) => DrawCircle(G(p), radius, color);
     protected void Fill(V p, V size, Color c) => DrawRect(new Rect2(G(p), G(size)), c);
     protected void Outline(Rect2 rect, float width, Color c) => DrawRect(rect.Grow(-width / 2), c, false, width);
-    protected void Box(Rect2 rect, Color fill, float alpha = 1)
+    StyleBox frame = null!, compact = null!, key = null!, lit = null!, focus = null!;
+    protected void Box(Rect2 rect) => DrawStyleBox(rect.Size.Y < 90 || rect.Size.X < 170 ? compact : frame, rect);
+    protected void Box(float x, float y, float w, float h) => Box(new Rect2(x, y, w, h));
+    protected void Keycap(Rect2 rect, bool active, bool focused = false)
     {
-        DrawRect(rect, WithAlpha(fill, alpha));
-        Outline(rect, 1, WithAlpha(Rgb(0, 220, 200, 90), alpha));
+        DrawStyleBox(active ? lit : key, rect);
+        if (focused) DrawStyleBox(focus, rect);
     }
-    protected void Box(float x, float y, float w, float h) => Box(new Rect2(x, y, w, h), Panel);
 
-    // The reference uses a 64px font atlas, a 29px advance and one extra pixel
-    // between characters. Keep fractional positions instead of rounding font sizes.
-    protected static V Measure(string value, float size) => new(Math.Max(0, value.Length * (29 * size * .75f / 64 + 1) - 1), size * .75f);
+    static int TextSize(float size) => Math.Max(1, Mathf.RoundToInt(size * .62f));
+
+    // Keep the wide display face within the compact HUD and guide columns.
+    const float HudWidthScale = .66f;
+    protected float LineWidth(string text, int pixels) =>
+        font.GetStringSize(text, fontSize: pixels).X * HudWidthScale;
+
+    protected void DrawLineText(string text, float x, float baseline, int pixels, Color color)
+    {
+        DrawSetTransform(origin + new Vector2(x, baseline), 0, new Vector2(HudWidthScale, 1));
+        DrawString(font, Vector2.Zero, text, HorizontalAlignment.Left, -1, pixels, color);
+        DrawSetTransform(origin);
+    }
+
+    protected V Measure(string value, float size) =>
+        new(LineWidth(value, TextSize(size)), size * .75f);
+
     protected void Text(string value, float x, float y, float size = 26, Color? color = null)
     {
-        float height = size * .75f;
-        float scale = height / 64;
-        DrawSetTransform(origin + new Vector2(x, y), 0, new Vector2(scale, scale));
-        float left = 0;
-        foreach (char ch in value)
-        {
-            if (ch != ' ') DrawChar(font, new(left, 49), ch.ToString(), 48, color ?? White);
-            left += 29 + 1 / scale;
-        }
-        DrawSetTransform(origin);
+        int pixels = TextSize(size);
+        float baseline = y + (size * .75f - font.GetHeight(pixels)) / 2 + font.GetAscent(pixels);
+        DrawLineText(value, x, baseline, pixels, color ?? White);
     }
 
     SubViewport? snowLayer;

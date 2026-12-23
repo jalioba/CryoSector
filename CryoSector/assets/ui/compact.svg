@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32">
+ <path fill="#050c1a" d="M9 0H23L32 9V23L23 32H9L0 23V9Z"/>
+ <path fill="#50667e" d="M10 2H22L30 10V22L22 30H10L2 22V10Z"/>
+ <path fill="#142035" d="M10 4H22L28 10V22L22 28H10L4 22V10Z"/>
+ <path stroke="#40d9e2" stroke-width="2" fill="none" d="M2 12V10L10 2H12M20 30H22L30 22V20"/>
+</svg>

@@ -1,14 +1,19 @@
 using Godot;
 using CryoSector.Data;
+using CryoSector.Logic;
 
 public partial class LevelSelect : MenuView
 {
     int selected;
+    string waveCount = "—";
     float alpha;
     public override void _Ready()
     {
         base._Ready();
+        if (!RequirePlayer()) return;
         selected = Selection;
+        try { waveCount = SectorFiles.Waves(Catalog.PathOf, SectorFiles.Balance(Catalog.PathOf)).Length.ToString(); }
+        catch (InvalidMapException e) { GD.PushWarning(e.Message); }
         GetNode<Control>("Layout").Hide();
     }
 
@@ -16,53 +21,60 @@ public partial class LevelSelect : MenuView
     {
         step = dt;
         alpha = Math.Min(1, alpha + dt / .25f);
-        DrawRect(new Rect2(0, 0, 1920, 1080), Rgb(70, 74, 80));
+        DrawRect(new Rect2(0, 0, 1920, 1080), Rgb(9, 16, 31));
         Caption("Layout/Title", 60);
         Caption("Layout/Moon", 27, Gray);
         if (ActionButton("Layout/Back", true, 33) || Hit(Key.Escape)) Go("Main");
         var map = Layout("Layout/Map");
-        Box(map, Rgb(0, 0, 0, 110));
+        Box(map);
+        var hub = map.GetCenter();
+        for (int i = 1; i <= 4; i++)
+            DrawCircle(hub, i * 91, Rgb(39, 65, 86), false, 2);
+        DrawLine(new(map.Position.X + 20, hub.Y), new(map.End.X - 20, hub.Y), Rgb(39, 65, 86), 2);
+        DrawLine(new(hub.X, map.Position.Y + 20), new(hub.X, map.End.Y - 20), Rgb(39, 65, 86), 2);
+        float angle = Godot.Time.GetTicksMsec() % 12000 / 12000f * Mathf.Tau;
+        DrawLine(hub, hub + Vector2.FromAngle(angle) * 364, Rgb(57, 186, 195, 98), 3);
         Vector2 Point(int i) => map.Position + Layout("Layout/Map/Site" + (i + 1)).GetCenter();
-        for (int i = 0; i < 3; i++) DrawLine(Point(i), Point(i + 1), Rgb(255, 255, 255, 70), 4);
+        for (int i = 0; i < Level.All.Length - 1; i++) DrawDashedLine(Point(i), Point(i + 1), Rgb(107, 143, 164), 3, 12);
         for (int i = 0; i < Level.All.Length; i++)
         {
             var level = Level.All[i];
             var center = Point(i);
-            bool over = !Busy && G(mouse).DistanceTo(center) < 45;
-            var color = level.State switch
-            {
-                LevelState.Completed => Rgb(80, 210, 110),
-                LevelState.Available => Rgb(245, 200, 60),
-                _ => Rgb(130, 130, 130)
-            };
-            if (i == selected) DrawCircle(center, 51, Teal, false, 1);
-            DrawCircle(center, over ? 42 : 36, color);
+            var site = new Rect2(center - new Vector2(45, 45), new Vector2(90, 90));
+            bool unlocked = level.State != LevelState.Locked;
+            bool over = unlocked && !Busy && Over(site);
+            Keycap(site, unlocked, over || i == selected);
             var num = level.Number.ToString();
             var size = Measure(num, 39);
-            Text(num, center.X - size.X / 2, center.Y - size.Y / 2, 39, Rgb(20, 20, 20));
-            if (over && Released && level.State != LevelState.Locked) { selected = i; alpha = 0; }
+            Text(num, center.X - size.X / 2, center.Y - size.Y / 2, 39, unlocked ? Amber : Muted);
+            if (unlocked && ReleaseOver(site)) { selected = i; alpha = 0; }
         }
         var card = Layout("Layout/Card");
-        Box(card, Rgb(0, 0, 0, 160));
+        Box(card);
         float x = card.Position.X + 42, y = card.Position.Y + 42;
         if (selected < 0)
         {
             Text("Выберите точку высадки", x, y, 33, Gray);
-            Text("Серые точки закрыты до", x, y + 63, 24, Gray);
-            Text("победы на предыдущем уровне", x, y + 96, 24, Gray);
+            Text("В этой версии доступен", x, y + 63, 24, Gray);
+            Text("первый сектор", x, y + 96, 24, Gray);
             return;
         }
         var l = Level.All[selected];
         Text($"Уровень {l.Number}", x, y, 51, WithAlpha(White, alpha));
         Text(l.Name, x, y + 66, 30, WithAlpha(Teal, alpha));
         string[] titles = ["Карта", "Волн", "Выходы врагов", "Старт", "Враги"];
-        string[] values = [$"{l.MapSize}×{l.MapSize}", l.Waves.ToString(), l.Exits, $"{l.Copper} меди, {l.Iron} железа", l.Enemies];
+        string[] values = [$"{l.MapSize}×{l.MapSize}", waveCount, l.Exits, $"{l.Copper} меди, {l.Iron} железа", l.Enemies];
         for (int i = 0; i < titles.Length; i++)
         {
             Text(titles[i], x, y + 150 + i * 81, 22, WithAlpha(Gray, alpha));
             Text(values[i], x, y + 180 + i * 81, 30, WithAlpha(White, alpha));
         }
-        Text("Поставьте ядро и защитите его от 10 волн.", x, card.End.Y - 190, 22, WithAlpha(Gray, alpha));
+        if (Profiles.Local.Progress is { } stats)
+        {
+            Text($"{(stats.Completed ? "Пройден" : "Доступен")} · Рекорд {stats.Best}", x, card.End.Y - 204, 24, Teal);
+            if (stats.Leader.Length > 0)
+                Text($"Лучший · {stats.Leader} · {stats.Record}", x, card.End.Y - 168, 20, Gray);
+        }
         if (ActionButton("Layout/Card/Land", true, 38, card.Position)) Go("Sector");
     }
 }

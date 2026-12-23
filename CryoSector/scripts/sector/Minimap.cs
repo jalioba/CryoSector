@@ -19,8 +19,8 @@ public partial class Sector
     {
         var panel = Area("Minimap");
         Origin(Godot.Vector2.Zero);
-        Box(panel, Panel);
-        var map = panel.Grow(-4);
+        Box(panel);
+        var map = panel.Grow(-8);
         DrawTextureRect(overview ??= CreateOverview(), map, false, new Color(.68f, .68f, .68f));
         var scale = map.Size / Session.Size;
         Godot.Vector2 Point(System.Numerics.Vector2 p) => map.Position + G(p) * scale;

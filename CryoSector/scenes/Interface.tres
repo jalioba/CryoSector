@@ -1,0 +1,128 @@
+[gd_resource type="Theme" format=3]
+
+[ext_resource type="FontFile" path="res://assets/fonts/InfinixDisplay-Regular.ttf" id="1"]
+
+[ext_resource type="Texture2D" path="res://assets/ui/compact.svg" id="compact"]
+[ext_resource type="Texture2D" path="res://assets/ui/frame.svg" id="frame"]
+[ext_resource type="Texture2D" path="res://assets/ui/key.svg" id="key"]
+[ext_resource type="Texture2D" path="res://assets/ui/lit.svg" id="lit"]
+[ext_resource type="Texture2D" path="res://assets/ui/alert.svg" id="alert"]
+[ext_resource type="Texture2D" path="res://assets/ui/focus.svg" id="focus"]
+[ext_resource type="Texture2D" path="res://assets/ui/grip.svg" id="grip"]
+
+[sub_resource type="StyleBoxTexture" id="Frame"]
+texture = ExtResource("frame")
+texture_margin_left = 28.0
+content_margin_left = 0.0
+texture_margin_right = 28.0
+content_margin_right = 0.0
+texture_margin_top = 28.0
+content_margin_top = 0.0
+texture_margin_bottom = 28.0
+content_margin_bottom = 0.0
+
+[sub_resource type="StyleBoxTexture" id="Compact"]
+texture = ExtResource("compact")
+texture_margin_left = 14.0
+content_margin_left = 0.0
+texture_margin_right = 14.0
+content_margin_right = 0.0
+texture_margin_top = 14.0
+content_margin_top = 0.0
+texture_margin_bottom = 14.0
+content_margin_bottom = 0.0
+
+[sub_resource type="StyleBoxTexture" id="Normal"]
+texture = ExtResource("key")
+texture_margin_left = 17.0
+content_margin_left = 18.0
+texture_margin_right = 17.0
+content_margin_right = 18.0
+texture_margin_top = 17.0
+content_margin_top = 0.0
+texture_margin_bottom = 17.0
+content_margin_bottom = 0.0
+
+[sub_resource type="StyleBoxTexture" id="Hover"]
+texture = ExtResource("lit")
+texture_margin_left = 17.0
+content_margin_left = 18.0
+texture_margin_right = 17.0
+content_margin_right = 18.0
+texture_margin_top = 17.0
+content_margin_top = 0.0
+texture_margin_bottom = 17.0
+content_margin_bottom = 0.0
+
+[sub_resource type="StyleBoxTexture" id="Alert"]
+texture = ExtResource("alert")
+texture_margin_left = 17.0
+content_margin_left = 18.0
+texture_margin_right = 17.0
+content_margin_right = 18.0
+texture_margin_top = 17.0
+content_margin_top = 0.0
+texture_margin_bottom = 17.0
+content_margin_bottom = 0.0
+
+[sub_resource type="StyleBoxTexture" id="Focus"]
+texture = ExtResource("focus")
+texture_margin_left = 12.0
+content_margin_left = 0.0
+texture_margin_right = 12.0
+content_margin_right = 0.0
+texture_margin_top = 12.0
+content_margin_top = 0.0
+texture_margin_bottom = 12.0
+content_margin_bottom = 0.0
+
+[sub_resource type="StyleBoxFlat" id="Track"]
+bg_color = Color(0.045, 0.065, 0.125, 1)
+border_width_top = 2
+border_width_bottom = 2
+border_color = Color(0.3, 0.45, 0.55, 1)
+content_margin_top = 8.0
+content_margin_bottom = 8.0
+
+[sub_resource type="StyleBoxFlat" id="Fill"]
+bg_color = Color(0.09, 0.81, 0.83, 1)
+border_width_top = 3
+border_width_bottom = 3
+border_color = Color(0.43, 1, 0.98, 1)
+
+[sub_resource type="StyleBoxTexture" id="Input"]
+texture = ExtResource("compact")
+texture_margin_left = 14.0
+texture_margin_right = 14.0
+texture_margin_top = 14.0
+texture_margin_bottom = 14.0
+content_margin_left = 20.0
+content_margin_right = 20.0
+content_margin_top = 4.0
+content_margin_bottom = 4.0
+
+[resource]
+LineEdit/styles/normal = SubResource("Input")
+LineEdit/styles/focus = SubResource("Focus")
+LineEdit/colors/caret_color = Color(0, 0.863, 0.784, 1)
+LineEdit/colors/font_placeholder_color = Color(0.58, 0.68, 0.78, 1)
+Button/styles/disabled = SubResource("Normal")
+Button/colors/font_disabled_color = Color(0.45, 0.54, 0.64, 1)
+default_font = ExtResource("1")
+default_font_size = 23
+Panel/styles/panel = SubResource("Frame")
+Panel/styles/compact = SubResource("Compact")
+Button/colors/font_hover_color = Color(0.65, 1, 1, 1)
+Button/colors/font_pressed_color = Color(0.38, 1, 0.95, 1)
+Button/styles/normal = SubResource("Normal")
+Button/styles/hover = SubResource("Hover")
+Button/styles/pressed = SubResource("Hover")
+Button/styles/hover_pressed = SubResource("Hover")
+Button/styles/focus = SubResource("Focus")
+ExitButton/base_type = &"Button"
+ExitButton/styles/normal = SubResource("Alert")
+HSlider/icons/grabber = ExtResource("grip")
+HSlider/icons/grabber_highlight = ExtResource("grip")
+HSlider/styles/slider = SubResource("Track")
+HSlider/styles/grabber_area = SubResource("Fill")
+HSlider/styles/grabber_area_highlight = SubResource("Fill")

@@ -15,13 +15,15 @@ public class Wall(Kind kind, Cell pos) : Building(kind, pos)
     };
 }
 
-public class Crawler(Cell spawn) : Enemy(spawn, 40, 1, 1)
+public class Crawler(Cell spawn) : Enemy(spawn, 40, 1.5f, 1)
 {
-    protected override int Attack() => 12;
+    internal const int Damage = 18;
+    protected override int Attack() => Damage;
 }
-public class Swarm(Cell spawn) : Enemy(spawn, 15, 2.5f, .5f)
+public class Swarm(Cell spawn) : Enemy(spawn, 15, 3.75f, .5f)
 {
-    protected override int Attack() => 4;
+    internal const int Damage = 6;
+    protected override int Attack() => Damage;
 }
 
 public record Effect(Vector2 From, Vector2 To, Kind? Type, int Start, int Pellet = 0, float? AimDegrees = null)
@@ -74,12 +76,8 @@ public abstract class Turret(Kind kind, Cell pos, int[] accepts, int perUnit, in
             ready += rate * Efficiency / Session.Rate;
         if (Empty || Efficiency <= 0 || ready < .999999)
             return;
-        var targets = s.Targets(Center, Info.Range);
-        if (targets.Length == 0)
-        {
-            ready = 1;
-            return;
-        }
+        var targets = s.Enemies.Count == 0 ? Array.Empty<Enemy>() : s.Targets(Center, Info.Range);
+        if (targets.Length == 0) { ready = 1; return; }
         if (shots == 0)
         {
             Pop(Ammo, Select);
@@ -167,22 +165,45 @@ public partial class Session
     int robotReady, alarm;
     readonly List<Cell> entrances = [];
     readonly Random spawnRandom = new(42), roleRandom = new(93);
-    void Paths()
+    bool FindEntrances()
     {
         var field = RouteField(1);
         foreach (var p in new Cell(Spawn.X - 2, Spawn.Y - 2).Area(6))
             if (Inside(p) && field[p.X, p.Y] != int.MaxValue && Vector2.DistanceSquared(p.Center, SpawnCenter) <= 9)
                 entrances.Add(p);
-        if (entrances.Count == 0) throw new InvalidDataException("Нет пути от области появления до ядра");
+        return entrances.Count > 0;
     }
     public bool Visible(Vector2 from, Vector2 to)
     {
-        int count = (int)Math.Ceiling(Vector2.Distance(from, to) * 4);
-        for (int i = 1; i < count; i++)
-        if (Tile(Cell.At(Vector2.Lerp(from, to, (float)i / count))) == '#')
-            return false;
-        return true;
+        var delta = to - from;
+        float distance = delta.Length();
+        return distance == 0 || Trace(from, delta / distance, distance) >= distance;
     }
+
+    float Trace(Vector2 origin, Vector2 direction, float distance)
+    {
+        // Trace tile boundaries so a shot cannot cross even the corner of a cliff.
+        var cell = Cell.At(origin);
+        int dx = Math.Sign(direction.X), dy = Math.Sign(direction.Y);
+        float stepX = dx == 0 ? float.PositiveInfinity : Math.Abs(1 / direction.X);
+        float stepY = dy == 0 ? float.PositiveInfinity : Math.Abs(1 / direction.Y);
+        float x = dx == 0 ? stepX : (cell.X + (dx > 0 ? 1 : 0) - origin.X) / direction.X;
+        float y = dy == 0 ? stepY : (cell.Y + (dy > 0 ? 1 : 0) - origin.Y) / direction.Y;
+        while (Math.Min(x, y) < distance)
+        {
+            float edge = Math.Min(x, y);
+            if (x == y && Tile(new(cell.X + dx, cell.Y)) == '#' && Tile(new(cell.X, cell.Y + dy)) == '#')
+            {
+                distance = edge;
+                break;
+            }
+            if (x == edge) { cell = new(cell.X + dx, cell.Y); x += stepX; }
+            if (y == edge) { cell = new(cell.X, cell.Y + dy); y += stepY; }
+            if (Tile(cell) == '#') { distance = edge; break; }
+        }
+        return distance;
+    }
+
     public Enemy[] Targets(Vector2 from, int range) => Enemies.Where(e => e.Hp > 0 && Vector2.DistanceSquared(e.Position, from) <= range * range &&
         Visible(from, e.Position)).OrderBy(e => Vector2.DistanceSquared(e.Position, from)).ToArray();
     public void Hit(Vector2 origin, Enemy e, int damage, Kind? type, int pellet = 0, float? aimDegrees = null)
@@ -209,26 +230,7 @@ public partial class Session
         if (Ticks < robotReady || delta.LengthSquared() < .00001f) return;
         robotReady = Ticks + Rate / 2;
         var direction = Vector2.Normalize(delta);
-        float distance = RobotRange;
-        // Trace tile boundaries so a shot cannot cross even the corner of a cliff.
-        var cell = Cell.At(Robot);
-        int dx = Math.Sign(direction.X), dy = Math.Sign(direction.Y);
-        float stepX = dx == 0 ? float.PositiveInfinity : Math.Abs(1 / direction.X);
-        float stepY = dy == 0 ? float.PositiveInfinity : Math.Abs(1 / direction.Y);
-        float x = dx == 0 ? stepX : (cell.X + (dx > 0 ? 1 : 0) - Robot.X) / direction.X;
-        float y = dy == 0 ? stepY : (cell.Y + (dy > 0 ? 1 : 0) - Robot.Y) / direction.Y;
-        while (Math.Min(x, y) < distance)
-        {
-            float edge = Math.Min(x, y);
-            if (x == y && Tile(new(cell.X + dx, cell.Y)) == '#' && Tile(new(cell.X, cell.Y + dy)) == '#')
-            {
-                distance = edge;
-                break;
-            }
-            if (x == edge) { cell = new(cell.X + dx, cell.Y); x += stepX; }
-            if (y == edge) { cell = new(cell.X, cell.Y + dy); y += stepY; }
-            if (Tile(cell) == '#') { distance = edge; break; }
-        }
+        float distance = Trace(Robot, direction, RobotRange);
 
         Enemy? target = null;
         foreach (var enemy in Enemies)
@@ -266,11 +268,9 @@ public partial class Session
             enemy.Raider = roleRandom.Next(4) == 0;
             Enemies.Add(enemy);
         }
-        if (Enemies.Count == 0)
-            return;
         foreach (var b in Buildings)
-        if (b is Turret gun)
-            gun.Fire(this);
+            if (b is Turret gun) gun.Fire(this);
+        if (Enemies.Count == 0) return;
         Kills += Enemies.RemoveAll(e => e.Hp <= 0);
         float hp = Core!.Hp;
         foreach (var enemy in Enemies)

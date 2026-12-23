@@ -5,9 +5,10 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <EnableDynamicLoading>true</EnableDynamicLoading>
     <DisableTransitiveFrameworkReferenceDownloads>true</DisableTransitiveFrameworkReferenceDownloads>
-    <Version>0.5.0</Version>
+    <Version>0.8.0</Version>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="8.0.10" />
     <Content Include="assets/sector/*.txt;assets/sector/*.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

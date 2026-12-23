@@ -68,7 +68,7 @@ public partial class Sector
         Origin(Godot.Vector2.Zero);
         interactive = !Busy;
         Fill(V.Zero, new(1920, 1080), Rgb(1, 8, 17, 229));
-        Box(new(36, 30, 1848, 76), Diagram);
+        Box(new(36, 30, 1848, 76));
         Text("Исследования", 64, 50, 44, White);
         Text($"{game.KnownCount} / {All.Count} открыто", 336, 60, 24, Teal);
         Disc(new(684, 69), 6, Teal);
@@ -80,13 +80,13 @@ public partial class Sector
         Text(game.Won ? "Сектор защищён" : "Пауза", 1470, 59, 23, Muted);
         if (Button("Закрыть   Esc", 1668, 43, 201, 50)) { researching = false; return; }
 
-        Box(new(36, 118, 1380, 930), Diagram);
+        Box(36, 118, 1380, 930);
         for (int x = 56; x < 1416; x += 30)
             for (int y = 185; y < 1048; y += 30)
                 Fill(new(x, y), new(2, 2), Rgb(23, 47, 63));
         void Branch(string title, int left, int right)
         {
-            Fill(new(left, 119), new(right - left, 46), Rgb(18, 44, 61));
+            Line(new(left + 24, 164), new(right - 24, 164), 2, Rgb(55, 91, 112));
             CenterLabel(title, (left + right) / 2, 134, 23, Muted);
             if (left > 37) Line(new(left, 119), new(left, 884), 1, Rgb(41, 65, 80));
         }
@@ -113,6 +113,7 @@ public partial class Sector
         if (preview != Hub) Link(preview, true);
         foreach (var k in Columns.Keys) DrawNode(k, k == preview);
         ResearchDetails(preview);
+        GuideResearch(preview);
     }
 
     void Link(Kind child, bool highlight)
@@ -144,9 +145,8 @@ public partial class Sector
         bool known = game.Known(k), ready = game.CanResearch(k);
         Color accent = known ? Teal : ready ? Amber : Muted;
         Rect2 tile = new(p.X - 36, p.Y - 36, 72, 72);
-        Box(tile, known ? Rgb(12, 64, 73) : ready ? Rgb(61, 48, 32) : Rgb(22, 41, 58));
-        Outline(tile, 2, known || ready ? accent : Rgb(55, 77, 97));
-        if (highlight) Outline(tile.Grow(5), 2, White);
+        Keycap(tile, known, highlight);
+        if (ready) Line(new(p.X - 19, p.Y + 32), new(p.X + 19, p.Y + 32), 4, Amber);
         Sprite(k.ToString(), p, 53, tint: known || ready ? White : LockedTint);
         if (!known && !ready) DrawLock(p.X + 30, p.Y + 28);
         if (known)
@@ -161,7 +161,7 @@ public partial class Sector
     void ResearchDetails(Kind kind)
     {
         const int x = 1458;
-        Box(new(1428, 118, 456, 930), Diagram);
+        Box(1428, 118, 456, 930);
         bool known = game.Known(kind), ready = game.CanResearch(kind);
         var tech = Technology.Tree.GetValueOrDefault(kind);
         var spec = All[kind];
@@ -195,7 +195,7 @@ public partial class Sector
         {
             if (Button("Исследовать", x, 890, 396, 68, true))
             {
-                saveFailed = !game.Research(kind, ResearchFile.Save);
+                saveFailed = !game.Research(kind, CryoSector.Data.Profiles.Local.SaveResearch);
                 if (!saveFailed) Play("research");
             }
         }
@@ -209,7 +209,7 @@ public partial class Sector
         }
         else
         {
-            Box(new(x, 890, 396, 68), Rgb(20, 41, 58));
+            Box(x, 890, 396, 68);
             CenterLabel(known ? "Открыто" : "Недоступно", 1656, 915, 26, known ? Teal : Muted);
         }
         CenterLabel("T   Вернуться в сектор", 1656, 990, 22, Muted);

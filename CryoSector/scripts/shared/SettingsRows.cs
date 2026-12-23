@@ -3,60 +3,72 @@ using CryoSector.Data;
 
 public abstract partial class GameView
 {
-    string? dragging;
-    bool dirty;
+    Control? settingsPanel;
 
-    protected void EndSettings()
+    protected void Bind(string path, Action action)
     {
-        dragging = null;
-        if (dirty) { Settings.Save(); dirty = false; }
+        GetNode<Button>(path).Pressed += () =>
+        {
+            if (Busy) return;
+            Play("click");
+            action();
+        };
     }
-    public override void _ExitTree() => EndSettings();
 
-    protected void SettingsRows(Rect2 area)
+    protected void OpenSettings()
     {
-        var s = Settings.Current;
-        float width = area.Size.X;
-        float x = area.Position.X;
-        float start = x + width * .45f;
-        float length = width * .4f;
-        float Slider(int index, string name, float value)
+        if (settingsPanel == null)
         {
-            float y = area.Position.Y + index * 78 + 35;
-            if (Click && Over(start - 14, y - 18, length + 28, 36)) dragging = name;
-            if (!Hold) dragging = null;
-            if (dragging == name)
+            settingsPanel = GetNode<Control>("SettingsPanel");
+            var rows = settingsPanel.GetNode<Control>("Card/Rows");
+            var s = Settings.Current;
+            void Slider(string name, float initial, Action<float> apply)
             {
-                value = MathF.Round(Math.Clamp((mouse.X - start) / length, 0, 1) * 20) / 20;
-                dirty = true;
+                var slider = rows.GetNode<HSlider>(name);
+                var label = rows.GetNode<Label>(name + "Value");
+                slider.Value = Math.Round(initial * 100);
+                label.Text = $"{slider.Value}%";
+                slider.ValueChanged += v => { label.Text = $"{v}%"; apply((float)v / 100); };
             }
-            Text(name, x, y - 11.25f, 30);
-            DrawRect(new Rect2(start, y - 4, length, 8), Rgb(255, 255, 255, 50));
-            DrawRect(new Rect2(start, y - 4, length * value, 8), Teal);
-            DrawRect(new Rect2(start + length * value - 8, y - 20, 16, 40), dragging == name ? White : Teal);
-            Text($"{MathF.Round(value * 100)}%", start + length + 36, y - 11.25f, 30, Gray);
-            return value;
+            void Toggle(string name, bool initial, Action<bool> apply)
+            {
+                var button = rows.GetNode<Button>(name);
+                button.ButtonPressed = initial;
+                button.Text = initial ? "ВКЛ" : "ВЫКЛ";
+                button.Toggled += on => { button.Text = on ? "ВКЛ" : "ВЫКЛ"; apply(on); };
+            }
+            Slider("Music", s.MusicVolume, v => s.MusicVolume = v);
+            Slider("Sfx", s.SfxVolume, v => s.SfxVolume = v);
+            Toggle("Fullscreen", s.Fullscreen, on => { s.Fullscreen = on; Callable.From(ApplyMode).CallDeferred(); });
+            Toggle("Snow", s.Snow, on => s.Snow = on);
+            Bind("SettingsPanel/Card/Close", EndSettings);
+            BindModal(settingsPanel, EndSettings);
         }
-        bool Toggle(int index, string name, bool on)
+        settingsPanel.Show();
+        settingsPanel.GetNode<HSlider>("Card/Rows/Music").GrabFocus();
+    }
+
+    protected void BindModal(Control panel, Action close)
+    {
+        panel.FocusBehaviorRecursive = FocusBehaviorRecursiveEnum.Enabled;
+        panel.VisibilityChanged += () => FocusBehaviorRecursive = panel.Visible
+            ? FocusBehaviorRecursiveEnum.Disabled : FocusBehaviorRecursiveEnum.Inherited;
+        var card = panel.GetNode<Control>("Card");
+        panel.GuiInput += e =>
         {
-            float y = area.Position.Y + index * 78;
-            bool over = Over(x, y, width, 70);
-            Text(name, x, y + 23.75f, 30);
-            Rect2 box = new(start, y + 11, 150, 48);
-            DrawRect(box, on ? Rgb(0, 220, 200, 90) : Rgb(255, 255, 255, over ? 40 : 25));
-            Outline(box, 1, on ? Teal : Gray);
-            string text = on ? "ВКЛ" : "ВЫКЛ";
-            Text(text, start + (150 - Measure(text, 28).X) / 2, y + 24.5f, 28, on ? Teal : Gray);
-            if (!over || !Released) return on;
-            dirty = true; return !on;
-        }
-        s.MusicVolume = Slider(0, "Музыка", s.MusicVolume);
-        s.SfxVolume = Slider(1, "Звуковые эффекты", s.SfxVolume);
-        if (Toggle(2, "Полный экран", s.Fullscreen) != s.Fullscreen)
-        {
-            s.Fullscreen = !s.Fullscreen; Callable.From(ApplyMode).CallDeferred();
-        }
-        s.Snow = Toggle(3, "Снег на заставке", s.Snow);
-        if (dirty && !Hold) EndSettings();
+            if (e is InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true } click &&
+                !card.GetRect().HasPoint(click.Position)) close();
+        };
+    }
+
+    void EndSettings()
+    {
+        settingsPanel?.Hide();
+        Settings.Save();
+    }
+
+    public override void _ExitTree()
+    {
+        if (settingsPanel?.Visible == true) Settings.Save();
     }
 }

@@ -8,13 +8,34 @@ public partial class Session
     internal int RouteRevision { get; private set; }
     readonly Random navigationRandom = new(73);
     readonly int[,] busyUntil = new int[Size, Size];
-    readonly int[][,] routes = new int[3][,];
-    readonly bool[] current = new bool[3];
+    readonly int[][,] routes = new int[7][,];
+    readonly bool[] current = new bool[7];
     void InvalidateRoutes()
     {
         RouteRevision++;
         Array.Clear(current);
     }
+
+    // Only route costs change while a belt is damaged or repaired. Keep attacks in progress.
+    internal void BeltHealthChanged(float before, float after)
+    {
+        bool Changed(int damage) => MathF.Ceiling(before / damage) != MathF.Ceiling(after / damage);
+        if (Changed(Crawler.Damage)) Array.Clear(current, 0, 3);
+        if (Changed(Swarm.Damage)) Array.Clear(current, 3, 3);
+    }
+
+    internal void MarkRepaired(Conveyor belt)
+    {
+        belt.RepairMemory = Rate * 10;
+        Array.Clear(current, 0, 6);
+    }
+
+    int Barrier(Cell p, Enemy? enemy) => At(p) switch
+    {
+        null => 0,
+        Conveyor { RepairMemory: 0 } belt when enemy != null => enemy.BeltCost(belt),
+        Building b => b == Core ? 0 : Breach
+    };
 
     // Moving diagonally requires clearance on both sides. Attacks are cardinal.
     internal bool ClearCorner(Cell a, Cell b) => a.X == b.X || a.Y == b.Y ||
@@ -24,10 +45,12 @@ public partial class Session
     static Cell Adjacent(Cell p, int i) => i < 4 ? p.Next(i) : p.Next(i).Next(i + 1);
 
     // Reverse Dijkstra. Flanking groups favour opposite sides of the spawn-core axis.
-    int[,] RouteField(int lane)
+    int[,] RouteField(int lane, Enemy? enemy = null)
     {
-        if (current[lane]) return routes[lane];
-        var cost = routes[lane] ??= new int[Size, Size];
+        // Three lanes per attack profile, plus the spawn reachability field.
+        int index = enemy == null ? 6 : lane + (enemy is Swarm ? 3 : 0);
+        if (current[index]) return routes[index];
+        var cost = routes[index] ??= new int[Size, Size];
         for (int x = 0; x < Size; x++)
         for (int y = 0; y < Size; y++)
             cost[x, y] = int.MaxValue;
@@ -44,7 +67,7 @@ public partial class Session
             if (cost[p.X, p.Y] != value) continue;
             float offset = Vector2.Dot(p.Center - SpawnCenter, side);
             int weight = 14 + (int)Math.Clamp(offset * .65f, -6, 6);
-            int barrier = At(p) is Building b && b != Core ? Breach : 0;
+            int barrier = Barrier(p, enemy);
             for (int i = 0; i < 8; i++)
             {
                 var n = Adjacent(p, i);
@@ -55,13 +78,13 @@ public partial class Session
                 queue.Enqueue(n, total);
             }
         }
-        current[lane] = true;
+        current[index] = true;
         return cost;
     }
 
-    internal Cell Advance(Cell p, int lane, Vector2 heading)
+    internal Cell Advance(Cell p, Enemy enemy, Vector2 heading)
     {
-        var cost = RouteField(lane);
+        var cost = RouteField(enemy.Lane, enemy);
         var best = p;
         float score = float.PositiveInfinity;
         for (int i = 0; i < 8; i++)
@@ -71,7 +94,7 @@ public partial class Session
             if (i >= 4 && (At(n) != null || !ClearCorner(p, n))) continue;
             // Stay on a strictly descending route even when a neighbour is occupied.
             if (At(n) == Core) return n;
-            int penalty = At(n) == null ? 0 : Breach;
+            int penalty = Barrier(n, enemy);
             if (cost[p.X, p.Y] - cost[n.X, n.Y] <= penalty) continue;
             var dir = Vector2.Normalize(n.Center - p.Center);
             float rank = cost[n.X, n.Y] + penalty + (i < 4 ? 0 : 6) - 3 * Vector2.Dot(heading, dir)
@@ -98,10 +121,14 @@ public abstract class Enemy(Cell spawn, float hp, float speed, float period)
     internal bool Raider;
     Cell cell = spawn, next = spawn;
     Building? victim;
-    float timer, carry;
+    float timer, carry, previousBeltHp;
     int revision;
     bool facing;
     protected abstract int Attack();
+
+    // One walkable cell costs 14 on the central route. Include the first attack cooldown.
+    internal int BeltCost(Conveyor belt) =>
+        (int)MathF.Round(MathF.Ceiling(belt.Hp / Attack()) * period * speed * 14);
 
     // A short, reachable diversion, once per raider. Keep the chosen target until
     // destruction or loss of access, rather than switching between nearby buildings.
@@ -142,7 +169,7 @@ public abstract class Enemy(Cell spawn, float hp, float speed, float period)
             raid = null;
             diversion.Clear();
         }
-        return s.Advance(cell, Lane, facing ? new(MathF.Cos(Heading), MathF.Sin(Heading)) : Vector2.Zero);
+        return s.Advance(cell, this, facing ? new(MathF.Cos(Heading), MathF.Sin(Heading)) : Vector2.Zero);
     }
 
     public void Move(Session s)
@@ -171,15 +198,30 @@ public abstract class Enemy(Cell spawn, float hp, float speed, float period)
         facing = true;
         if (s.At(next) is Building target)
         {
-            if (victim != target) timer = 0;
+            if (victim != target)
+            {
+                timer = 0;
+                previousBeltHp = float.PositiveInfinity;
+            }
             victim = target;
             timer += Session.Dt;
             if (timer + 1e-6 >= period)
             {
                 timer -= period;
+                // A repair station has undone the last hit. Replan without relying on a breach.
+                if (target is Conveyor { RepairMemory: 0 } belt && target.Hp >= previousBeltHp)
+                {
+                    s.MarkRepaired(belt);
+                    raid = null;
+                    diversion.Clear();
+                    next = cell;
+                    return;
+                }
                 Strike = 1;
+                previousBeltHp = target.Hp;
                 target.Hp -= target is Wall wall ? wall.Absorb(Attack(), false) : Attack();
                 if (target.Hp <= 0) s.Remove(target, false);
+                else if (target is Conveyor) s.BeltHealthChanged(previousBeltHp, target.Hp);
             }
             return;
         }

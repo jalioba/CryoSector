@@ -2,67 +2,56 @@ using Godot;
 using CryoSector.Data;
 using CryoSector.Logic;
 
-public partial class Main : MenuView
+public partial class Main : GameView
 {
-    string modal = "";
-    bool open;
-    float opacity;
-
     public override void _Ready()
     {
         base._Ready();
-        GetNode<Control>("Layout").Hide();
+        GetNode<Control>("Layout/Backdrop").Hide();
+        SetupProfiles();
+        Bind("Layout/Continue", () => Go("LevelSelect", 0));
+        Bind("Layout/Play", () => Go("LevelSelect"));
+        Bind("Layout/Settings", OpenSettings);
+        Bind("Layout/Exit", () => GetTree().Quit());
         if (OS.GetCmdlineUserArgs().Contains("--self-test")) RunTests();
+        else if (Store.Active == null) OpenProfiles();
     }
     void RunTests()
     {
         try
         {
             Checks.Run();
-            foreach (string name in new[] { "LevelSelect", "Sector" })
+            var folder = Directory.CreateTempSubdirectory("cryo-scenes-");
+            try
             {
-                var view = GD.Load<PackedScene>($"res://scenes/{name}.tscn").Instantiate<GameView>();
-                AddChild(view);
-                if (view is Sector sector) sector.CheckLanding();
-                view.QueueFree();
+                Profiles.Local = new Profiles(Path.Combine(folder.FullName, "cryosector.db"));
+                CheckProfileMenu();
+                CheckScenes();
             }
+            finally { folder.Delete(true); }
             GD.Print("GODOT_SCENES_OK");
             GetTree().Quit();
         }
         catch (Exception error) { GD.PushError(error.ToString()); GetTree().Quit(1); }
     }
 
+    void CheckScenes()
+    {
+        foreach (string name in new[] { "LevelSelect", "Sector" })
+        {
+            var view = GD.Load<PackedScene>($"res://scenes/{name}.tscn").Instantiate<GameView>();
+            AddChild(view);
+            if (view is Sector sector) sector.CheckLanding();
+            view.QueueFree();
+        }
+    }
+
     protected override void Frame(float dt)
     {
-        step = dt;
         TitleArt();
         if (Settings.Current.Snow) Snow(.6f, Godot.Time.GetTicksMsec() / 1000f);
-        Box(Layout("Layout/Panel"), Rgb(0, 0, 0, 160));
-        Caption("Layout/Title", 78);
-        DrawRect(Layout("Layout/Accent"), Teal);
-        Caption("Layout/Version", 24, Gray);
-        bool enabled = !open && opacity == 0;
-        if (ActionButton("Layout/Continue", enabled)) Go("LevelSelect", Array.FindIndex(Level.All, l => l.State == LevelState.Available));
-        if (ActionButton("Layout/Play", enabled)) Go("LevelSelect");
-        if (ActionButton("Layout/Profile", enabled)) { modal = "Profile"; open = true; }
-        if (ActionButton("Layout/Settings", enabled)) { modal = "Settings"; open = true; }
-        if (ActionButton("Layout/Exit", enabled)) GetTree().Quit();
-        opacity = Math.Clamp(opacity + (open ? 1 : -1) * dt / .15f, 0, 1);
-        if (opacity <= 0) return;
-        string path = "Layout/" + modal + "Window";
-        var r = Layout(path);
-        r.Position += new Vector2(0, (1 - opacity) * 36);
-        DrawRect(new Rect2(0, 0, 1920, 1080), Rgb(0, 0, 0, (int)(150 * opacity)));
-        Box(r, Rgb(18, 22, 28), opacity);
-        var p = r.Position;
-        DrawRect(new Rect2(p.X + 42, p.Y + 114, 135, 4), WithAlpha(Teal, opacity));
-        Text(GetNode<Button>("Layout/" + modal).Text, p.X + 42, p.Y + 36, 54, WithAlpha(White, opacity));
-        if (opacity >= 1)
-        {
-            if (modal == "Profile") Text("В разработке", p.X + 42, p.Y + 150, 30, Gray);
-            else SettingsRows(new(p.X + 42, p.Y + 150, r.Size.X - 84, r.Size.Y - 270));
-        }
-        if (ActionButton(path + "/Close", open, 38, p) || Hit(Key.Escape) || Released && opacity >= 1 && !ReleaseOver(r)) { EndSettings(); open = false; }
+        if (profile.Visible && Hit(Key.Escape))
+            CloseProfiles();
     }
     private void TitleArt()
     {

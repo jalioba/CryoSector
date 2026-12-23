@@ -12,16 +12,13 @@ public partial class Sector
         [Cannon,Scatter,Rapid,Flame,Laser,Mortar,Missile,CopperWall,IronWall,BronzeWall],
         [Drill1,Drill2,Drill3,Furnace],
         [Pole,Solar,Burner,Wind,Battery,Bank,Mender]];
-    static readonly string[] Tasks = ["Пролетите 5 клеток (WASD или стрелки)","3 · Поставьте бур I на медь рядом с ядром",
-        "1 · Проведите конвейер от бура к ядру","2 · Установите базовую турель",
-        "Подайте 10 меди на турель по ленте","Заполните ещё одну базовую турель"];
     static readonly string[] Arrows = ["→", "↓", "←", "↑"];
     bool interactive;
     static string Time(int s) => $"{s / 60:00}:{s % 60:00}";
     bool Button(string label, float x, float y, float w, float h = 44, bool active = false)
     {
         bool over = interactive && Over(x, y, w, h);
-        Box(new(x, y, w, h), active || over ? Rgb(24, 84, 93, 255) : Rgb(22, 44, 62, 255));
+        Keycap(new(x, y, w, h), active || over, over);
         float size = Math.Min(26, 26 * (w - 14) / Math.Max(1, Measure(label, 26).X));
         Text(label, x + (w - Measure(label, size).X) / 2, y + (h - size * .75f) / 2, size, active ? Teal : White);
         if (!over || !Click)
@@ -44,7 +41,7 @@ public partial class Sector
             Text("ЛКМ  Установить ядро     ·     Пунктир отмечает запрет     ·     Esc  Меню", 740, 23, 26);
             AtPanel("Brief", 44, 130);
             PanelTitle("Brief", 44, 130, 34);
-            Text("Удержите ядро 10 волн.", 74, 215);
+            Text($"Всего волн — {game.Waves.Length}", 74, 215);
             Text("Бирюзовые кольца отмечают", 74, 266, 25, Muted);
             Text("три площадки рядом с рудой.", 74, 297, 25, Muted);
             Text("Выберите свободные 3×3", 74, 352);
@@ -61,12 +58,13 @@ public partial class Sector
                 Sprite("vein" + r, new(1542, 234 + line * 60), 46);
                 Text(Names[r], 1590, 223 + line++ * 60);
             }
+            Origin(Godot.Vector2.Zero);
+            if (game.Ticks < game.NoticeUntil) Caption(game.Notice, 102, Amber);
             return;
         }
         Status();
         Resources();
         Minimap();
-        if (game.Lesson >= 0) Training();
         if (selected != null) Inspector(selected);
         Palette();
         Origin(Godot.Vector2.Zero);
@@ -112,27 +110,62 @@ public partial class Sector
         };
     }
 
+    static readonly Dictionary<Kind, string> Requirements = All.Keys.ToDictionary(k => k, WorkNeeds);
+
+    static string WorkNeeds(Kind kind)
+    {
+        var spec = All[kind];
+        string needs;
+        if (kind is >= Cannon and <= Missile)
+        {
+            var gun = Turret.Create(kind, default);
+            needs = string.Join(" или ", gun.Accepts.Select(r => Names[r]));
+            if (gun.FuelLimit > 0) needs += " + (уголь или сера)";
+        }
+        else needs = kind switch
+        {
+            Hub => "Принимает груз с лент, выдаёт 30 Вт",
+            Drill1 or Drill2 or Drill3 => "Руда под буром и выход на ленту",
+            Furnace => "Медь + олово, выход для бронзы",
+            Mender => $"Ремонт цели в радиусе {spec.Range} кл.",
+            Burner => "Подача угля и связь с сетью",
+            Solar => "Свет и связь с сетью",
+            Wind => "Ветер и связь с сетью",
+            Geo => "Разлом и связь с сетью",
+            Pole => "Провод к источнику энергии",
+            Battery or Bank => "Сеть с избытком мощности для зарядки",
+            Belt or Fast => "Вход с грузом и свободный выход",
+            Cross => "Прямые ленты по обе стороны",
+            Router => "Вход и свободные выходящие ленты",
+            Selector => "Выбор руды, прямой и боковой выходы",
+            Overflow or Underflow => "Прямой и боковые выходы",
+            Bridge => "Второй конец через 2–6 кл. по стрелке",
+            _ => "Без питания и расходников"
+        };
+        return spec.Watts > 0 ? $"{needs} · {spec.Watts} Вт" : needs;
+    }
+
     void Description(Kind k)
     {
         var info = All[k];
+        bool known = game.Known(k);
+        var costs = known ? k == Belt && steel && game.Stock[Iron] > 0 ? Price(iron: 1) : info.Cost
+                          : Technology.Tree[k].Cost;
         Origin(Godot.Vector2.Zero);
-        Box(945, 669, 493, 165 + 35 * (game.Known(k) ? info.Cost : Technology.Tree[k].Cost).Count(c => c > 0));
-        Text(info.Name, 965, 689, 30, Teal);
-        if (!game.Known(k))
-        {
-            var tech = Technology.Tree[k];
-            Text("T · Открыть исследования", 965, 735, 24, Amber);
-            Text("Требуется " + All[tech.Parent].Name, 965, 773, 23, Muted);
-            Prices(tech.Cost, 965, 816);
-            return;
-        }
-        Text(Purpose(k), 965, 735, 24);
-        Text($"{info.Size}×{info.Size}    {info.Life} HP    {info.Watts} Вт", 965, 773, 23, Muted);
-        Prices(k == Belt && steel && game.Stock[Iron] > 0 ? Price(iron: 1) : info.Cost, 965, 816);
+        int height = 218 + 35 * costs.Count(c => c > 0);
+        int top = 1056 - height;
+        Box(860, top, 572, height);
+        Explain(info.Name, 882, top + 14, 24, Teal);
+        Explain(Purpose(k), 882, top + 52, 19, White);
+        Explain("Для работы", 882, top + 85, 18, Amber);
+        Explain(Requirements[k], 882, top + 111, 20, White);
+        Explain(known ? $"Постройка   {info.Size}×{info.Size}   {info.Life} HP" :
+            $"T · Исследовать после «{All[Technology.Tree[k].Parent].Name}»", 882, top + 153, 19, Muted);
+        Prices(costs, 882, top + 193);
     }
     void Prices(int[] costs, int x, int y)
     {
-        for (int r = 0; r < 8; r++)
+        for (int r = 0; r < Names.Length; r++)
             if (costs[r] > 0)
             {
                 Sprite("ore" + r, new(x + 15, y + 12), 29);
@@ -147,16 +180,20 @@ public partial class Sector
         string line = source != null ? "Отпустите ПКМ на узле или свободной клетке для опоры (3 меди)" :
             tool != null ? $"{All[tool.Value].Name}   {Arrows[Facing(cursor)]}   Колесо · поворот     Ctrl + колесо · выбор" :
             b != null ? $"{b.Info.Name}   {b.Hp:0}/{b.Info.Life} HP   ЛКМ · управление" :
-            ore >= 0 ? $"{Names[ore]}   ЛКМ · добыча   Shift + ЛКМ · огонь" : "ЛКМ · огонь    1–4 · строительство";
+            ore >= 0 ? $"{Names[ore]}   ЛКМ · добыча   Shift + ЛКМ · огонь" : "ЛКМ · огонь    1–4 · категории";
         if (source == null && tool == null && b is { Source: true }) line += "    ПКМ · провод";
         if (source == null && tool == null && b != null && b != game.Core)
             line += "    R · снос";
         if (b is Turret t)
             line += $"    Сырьё {t.Ammo.Count}   Топливо {t.Fuel.Count}";
-        if (tool != null || source != null || b != null || ore >= 0)
-            Caption(line, game.Lesson >= 0 ? 934 : 1028, White);
-        if (b != null && b.Warning != "")
-            Caption(b.Warning, game.Lesson >= 0 ? 890 : 984, Danger);
+        int y = NotesVisible ? 862 : game.Lesson >= 0 || showing ? 972 : 1028;
+        if (tool != null || source != null || b != null || ore >= 0) Caption(line, y, White);
+        if (b == null) return;
+        string needs = "Для работы · " + Requirements[b.Kind];
+        float width = LineWidth(needs, 20) + 38;
+        Box(960 - width / 2, y - 43, width, 39);
+        Explain(needs, 979 - width / 2, y - 37, 20, Amber);
+        if (b.Warning != "") Caption(b.Warning, y - 86, Danger);
     }
     void Inspector(Building b)
     {
@@ -178,7 +215,7 @@ public partial class Sector
                     station.Efficiency > 0 ? Teal : Danger);
                 Text(target.Info.Name, 1462, 366);
                 Text($"{target.Hp:0} / {target.Info.Life} HP", 1462, 410, 24, Muted);
-                Bar(new(1462, 454), 420, target.Hp / target.Info.Life, Teal);
+                Meter(new(1462, 454), 420, target.Hp / target.Info.Life, Teal);
             }
             else Text("Нет повреждений в радиусе", 1462, 318, 24, Muted);
             return;
@@ -266,7 +303,7 @@ public partial class Sector
         else
         {
             int y = 270;
-            for (int i = 0; i < 8; i++)
+            for (int i = 0; i < b.Bin.Length; i++)
                 if (b.Bin[i] > 0)
                 {
                     Text($"{Names[i]}  {b.Bin[i]}", 1462, y);
@@ -280,42 +317,22 @@ public partial class Sector
         return Button(button.Text, left + button.Position.X, top + button.Position.Y, button.Size.X, button.Size.Y, active);
     }
 
-    void Dialog()
+    void ResultDialog()
     {
         Origin(Godot.Vector2.Zero);
         interactive = true;
         DrawRect(new Rect2(0, 0, 1920, 1080), Rgb(3, 10, 20, 176));
         AtPanel("Dialog", 572, 212);
-        string title = game.Lost ? "Ядро разрушено" : game.Won ? "Победа" : settings ? "Настройки" : "Пауза";
+        string title = game.Lost ? "Ядро разрушено" : "Победа";
         Text(title, 626, 262, 50, game.Lost ? Danger : Teal);
-        if (game.Lost || game.Won)
-        {
-            Text($"Время  {Time(game.Clock / Session.Rate)}     Волна  {game.WaveIndex}/10", 626, 364, 32);
-            Text($"Уничтожено  {game.Kills}     Ядро  {Math.Max(0, game.Core!.Hp / 2000):P0}", 626, 416, 32);
-            if (game.Won && Button("T   Исследования", 626, 462, 668, 54)) OpenResearch();
-            if (Button("Начать заново", 626, 532, 668, 72))
-                Go("Sector");
-            if (Button("К выбору уровня", 626, 626, 668, 72))
-                Go("LevelSelect", 0);
-            if (Button("В главное меню", 626, 720, 668, 72))
-                Go("Main");
-        }
-        else if (settings)
-        {
-            SettingsRows(new(625, 348, 655, 320));
-            if (Button("Назад", 625, 732, 660, 68))
-            { EndSettings(); settings = false; }
-        }
-        else
-        {
-            if (LayoutButton("Dialog/Resume", 572, 212))
-                menu = false;
-            if (LayoutButton("Dialog/Restart", 572, 212))
-                Go("Sector");
-            if (LayoutButton("Dialog/Settings", 572, 212))
-                settings = true;
-            if (LayoutButton("Dialog/Exit", 572, 212))
-                Go("Main");
-        }
+        Text($"Время  {Time(game.Clock / Session.Rate)}     Волна  {game.WaveIndex}/{game.Waves.Length}", 626, 364, 32);
+        Text($"Уничтожено  {game.Kills}     Ядро  {game.CoreHealth:P0}", 626, 416, 32);
+        if (game.Won && Button("T   Исследования", 626, 462, 668, 54)) OpenResearch();
+        if (Button("Начать заново", 626, 532, 668, 72))
+            Go("Sector");
+        if (Button("К выбору уровня", 626, 626, 668, 72))
+            Go("LevelSelect", 0);
+        if (Button("В главное меню", 626, 720, 668, 72))
+            Go("Main");
     }
 }

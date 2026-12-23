@@ -16,13 +16,23 @@ public class Settings
     // Нет файла или он повреждён — работаем с настройками по умолчанию, игра не падает.
     public static void Load()
     {
-        try { Current = JsonSerializer.Deserialize<Settings>(File.ReadAllText(FilePath)) ?? new(); }
-        catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException) { Current = new(); }
+        try
+        {
+            Current = JsonSerializer.Deserialize<Settings>(File.ReadAllText(FilePath)) ?? new();
+            Current.MusicVolume = Math.Clamp(Current.MusicVolume, 0, 1);
+            Current.SfxVolume = Math.Clamp(Current.SfxVolume, 0, 1);
+        }
+        catch (FileNotFoundException) { Current = new(); }
+        catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException) { Godot.GD.PushWarning(e.Message); Current = new(); }
     }
 
     public static void Save()
     {
-        try { File.WriteAllText(FilePath, JsonSerializer.Serialize(Current, new JsonSerializerOptions { WriteIndented = true })); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { /* настройки просто не сохранятся */ }
+        try
+        {
+            File.WriteAllText(FilePath + ".tmp", JsonSerializer.Serialize(Current));
+            File.Move(FilePath + ".tmp", FilePath, true);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Godot.GD.PushWarning($"Не удалось сохранить настройки: {e.Message}"); }
     }
 }

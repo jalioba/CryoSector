@@ -1,5 +1,4 @@
 using System.Numerics;
-using System.Text.Json;
 using static CryoSector.Logic.Ore;
 using static CryoSector.Logic.Kind;
 
@@ -42,9 +41,6 @@ public record Balance(int Preparation, int Interval, int CoreRadius, float Build
 public static class Catalog
 {
     public static string PathOf(string file) => Path.Combine(AppContext.BaseDirectory, "assets", "sector", file);
-    static T Read<T>(string file) => JsonSerializer.Deserialize<T>(File.ReadAllText(PathOf(file)))!;
-    public static readonly Balance Rules = Read<Balance>("balance.json");
-    public static readonly Wave[] Waves = Read<Wave[]>("waves.json");
     public static readonly string[] Skies = ["Штиль", "Ветер", "Облачно", "Снегопад", "Метель"];
     public static readonly Dictionary<Kind, Spec> All = new()
     {

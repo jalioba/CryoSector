@@ -1,3 +1,4 @@
+using CryoSector.Data;
 using Godot;
 using CryoSector.Logic;
 using Vector2 = System.Numerics.Vector2;
@@ -7,16 +8,37 @@ using static CryoSector.Logic.Ore;
 
 public partial class Sector : GameView
 {
-    readonly Session game = new();
+    Session game = null!;
+    string? loadError, resultError;
     public override void _Ready()
     {
         base._Ready();
-        CryoSector.Data.ResearchFile.Load(game);
-        game.Sound = Play;
-        AddChild(terrain);
-        terrain.Draw += DrawTerrain;
+        if (!RequirePlayer()) return;
         GetNode<Control>("LandingLayout").Hide();
         GetNode<Control>("BattleLayout").Hide();
+        try { game = new Session(); }
+        catch (InvalidMapException e)
+        {
+            GD.PushWarning(e.ToString());
+            loadError = e.Message;
+            return;
+        }
+        try { Profiles.Local.LoadResearch(game); }
+        catch (ProfileException e)
+        {
+            GD.PushWarning(e.ToString());
+            loadError = e.Message;
+            return;
+        }
+        game.Sound = Play;
+        pausePanel = GetNode<Control>("Pause");
+        Bind("Pause/Resume", pausePanel.Hide);
+        Bind("Pause/Restart", () => Go("Sector"));
+        Bind("Pause/Settings", OpenSettings);
+        Bind("Pause/Exit", () => Go("Main"));
+        terrain = new Node2D { ShowBehindParent = true };
+        AddChild(terrain);
+        terrain.Draw += DrawTerrain;
     }
 
     Rect2 Area(string name) => GetNode<Control>((Landing && name != "Dialog" ? "LandingLayout/" : "BattleLayout/") + name).GetRect();
@@ -31,18 +53,19 @@ public partial class Sector : GameView
     {
         bool Over(Rect2 rect) => rect.HasPoint(point);
         if (Over(Area("Header"))) return true;
-        if (Landing) return Over(Area("Brief")) || Over(Area("Legend"));
+        if (Landing) return Over(LandingHelp) || Over(Area("Brief")) || Over(Area("Legend"));
         return Over(Area("Research")) || Over(Area("Status")) || Over(Area("Minimap")) || Over(PaletteBounds())
             || selected != null && Over(Area("Inspector"))
-            || game.Lesson >= 0 && Over(Area("Training"));
+            || Over(GuideBounds());
     }
 
     internal void CheckLanding()
     {
         if (!Area("Dialog").HasArea()) throw new InvalidOperationException("Missing landing pause dialog");
-        if (Land(new Cell(50, 2)) || !Land(new Cell(50, 85)) || game.Core?.Hp != 2000)
+        if (Land(new Cell(50, 2)) || !Land(new Cell(50, 85)) || game.Core?.Hp != All[Hub].Life)
             throw new InvalidOperationException("Landing smoke test failed");
         CheckConveyors();
+        CheckGuide();
         if (Groups[0].Length != 8 || Groups[0].Distinct().Count() != 8)
             throw new InvalidOperationException("Expected two belts and six logistics helpers");
         foreach (var kind in Groups[0]) Texture(kind.ToString());
@@ -50,11 +73,20 @@ public partial class Sector : GameView
         if (category != 1 || tool != Cannon) throw new InvalidOperationException("Defense category failed");
         Choose(1);
         if (category != -1 || tool != null) throw new InvalidOperationException("Palette did not collapse");
-        string[] panels = ["Header", "Status", "Research", "Minimap", "Palette", "Training"];
-        CheckBounds(panels.Select(Area).ToArray(), new Rect2(0, 0, 1920, 1080), .10f);
+        string[] panels = ["Header", "Status", "Research", "Minimap", "Training"];
+        var canvas = new Rect2(0, 0, 1920, 1080);
+        CheckBounds([.. panels.Select(Area), PaletteBounds()], canvas, .10f);
+        CheckBounds([.. panels.Select(Area), Area("Palette")], canvas, .12f);
         var buttons = Enumerable.Range(1, Groups.Length)
             .Select(i => GetNode<Button>($"BattleLayout/Palette/Category{i}").GetRect());
-        CheckBounds(buttons.ToArray(), new Rect2(Godot.Vector2.Zero, Area("Palette").Size), 1);
+        for (int group = 0; group < Groups.Length; group++)
+        {
+            var items = Enumerable.Range(0, Groups[group].Length).Select(i => ItemRect(group, i));
+            CheckBounds(buttons.Concat(items).ToArray(), new Rect2(Godot.Vector2.Zero, Area("Palette").Size), 1);
+        }
+        foreach (var (kind, text) in Requirements)
+            if (LineWidth(text, 20) > 528)
+                throw new InvalidOperationException($"Requirement too long for {kind}");
     }
 
     static void CheckBounds(Rect2[] bounds, Rect2 container, float budget)
@@ -75,7 +107,8 @@ public partial class Sector : GameView
     Kind? tool;
     int category = -1, lastCategory, dir;
     bool manualDirection;
-    bool paused, menu, settings, steel, blocked, painting;
+    Control pausePanel = null!;
+    bool paused, steel, blocked, painting;
     float zoom = 1, elapsed;
     Vector2 ViewCenter => Landing ? new(Session.Size / 2f) : game.Robot;
     Cell cursor, last;
@@ -86,7 +119,7 @@ public partial class Sector : GameView
     Vector2 projectionCenter;
     float pixelsPerCell;
     Vector2 ScreenAt(Vector2 p) => projectionCenter + (p - ViewCenter) * pixelsPerCell;
-    bool Overlay => researching || menu || settings || game.Lost || game.Won;
+    bool Overlay => reading || researching || SettingsOpen || pausePanel.Visible || game.Lost || game.Won;
 
     Cell? selectionStart;
     SelectionArea SelectionBox => new(selectionStart ?? cursor, cursor);
@@ -108,14 +141,21 @@ public partial class Sector : GameView
 
     protected override void UpdateGame(float dt)
     {
+        if (loadError != null || resultError != null) return;
         dt = Math.Min(dt, .2f);
 
+        if (reading) { GuideInput(); return; }
+        if (Hit(Key.F1) && !pausePanel.Visible && !SettingsOpen && !researching && !game.Lost && !game.Won)
+        {
+            OpenGuide();
+            return;
+        }
         if (researching)
         {
             if (Hit(Key.T) || Hit(Key.Escape)) researching = false;
             return;
         }
-        if (!Landing && !menu && !settings && !game.Lost && Hit(Key.T))
+        if (!Landing && !pausePanel.Visible && !game.Lost && Hit(Key.T))
         {
             OpenResearch(paletteHint);
             return;
@@ -124,9 +164,7 @@ public partial class Sector : GameView
         {
             if (selectionStart != null) selectionStart = null;
             else if (source != null) source = null;
-            else if (settings) { EndSettings(); settings = false; }
-            else
-                menu = !menu;
+            else pausePanel.Visible = !pausePanel.Visible;
         }
         bool live = !Busy && !Overlay;
         if (live && !paused) zoneAngle = (zoneAngle + dt * .35f) % Mathf.Tau;
@@ -218,6 +256,11 @@ public partial class Sector : GameView
                 var shot = pendingAim ?? (firing ? WorldAt(mouse) : (Vector2?)null);
                 pendingAim = null;
                 game.Step(move, shot);
+                if (game.Lost || game.Won)
+                {
+                    SaveResult();
+                    break;
+                }
                 var velocity = game.Robot - previous;
                 flying = velocity.LengthSquared() > .0001f;
                 if (shot is Vector2 point && point != previous)
@@ -239,15 +282,49 @@ public partial class Sector : GameView
         RefreshTerrain();
     }
 
+    void SaveResult()
+    {
+        try
+        {
+            Profiles.Local.Finish(game);
+            resultError = null;
+        }
+        catch (ProfileException e)
+        {
+            GD.PushWarning(e.ToString());
+            resultError = e.Message;
+        }
+    }
+
     protected override void Frame(float dt)
     {
+        if ((loadError ?? resultError) is string message)
+        {
+            interactive = !Busy;
+            Box(190, 355, 1540, 370);
+            Text(loadError != null ? "Ошибка загрузки сектора" : "Результат не записан", 250, 410, 42, Amber);
+            Text(message, 250, 510, 23);
+            if (resultError != null && Button("Повторить запись", 760, 602, 460, 64)) SaveResult();
+            if ((loadError != null && Hit(Key.Escape)) || Button(loadError != null ? "В главное меню" : "Не сохранять", 250, 602, 460, 64))
+            {
+                if (loadError != null) Go("Main");
+                else resultError = null;
+            }
+            return;
+        }
+        if (reading) { GuideWindow(); return; }
         paletteHint = null;
         World();
         if (researching) DrawResearch();
         else
         {
             Hud(!Overlay && !Busy && source == null && selectionStart == null && wasLanding == Landing);
-            if (!researching && Overlay && !Busy) Dialog();
+            Origin(Godot.Vector2.Zero);
+            if (!Overlay && !Busy && wasLanding == Landing) Training();
+            Origin(Godot.Vector2.Zero);
+            if (pausePanel.Visible)
+                DrawRect(new Rect2(0, 0, 1920, 1080), Rgb(3, 10, 20, 176));
+            else if (!researching && (game.Lost || game.Won) && !Busy) ResultDialog();
         }
         Origin(Godot.Vector2.Zero);
     }

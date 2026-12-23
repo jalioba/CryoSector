@@ -15,7 +15,7 @@ public class Building(Kind kind, Cell pos)
     public int Dir;
     public int[] Paid = All[kind].Cost;
     public virtual int Demand => Info.Watts;
-    public int[] Bin = new int[8];
+    public int[] Bin = new int[Ore.Names.Length];
     public bool Source => Kind == Hub || Kind is >= Pole and <= Bank;
     public bool Electric => Info.Watts > 0 || Kind == Hub || Kind >= Pole;
     public double Efficiency = 1, Energy, Rotation;
@@ -38,6 +38,7 @@ public class Conveyor(Kind kind, Cell pos) : Building(kind, pos)
 {
     public const int Capacity = 3, Gap = Session.Rate / Capacity;
     public readonly List<Parcel> Cargo = new(Capacity);
+    internal int RepairMemory;
     public int Attempt = -1, Phase, IntakeDelay;
     public int Progress => Cargo.Count == 0 ? 0 : Cargo[0].Progress;
     // The track keeps running under waiting ore until the last slot packs tight.
@@ -75,12 +76,12 @@ public class Conveyor(Kind kind, Cell pos) : Building(kind, pos)
 public class Drill : Building
 {
     public readonly (int Resource, double Rate)[] Streams;
-    readonly double[] progress = new double[8];
+    readonly double[] progress = new double[Ore.Names.Length];
     public Drill(Kind kind, Cell p, Session s) : base(kind, p)
     {
         double speed = kind == Drill1 ? 1 : kind == Drill2 ? 2.5 : 5;
         Streams = p.Area(2).Select(c => Symbols.IndexOf(s.Tile(c))).Where(r => r >= 0).GroupBy(r => r)
-          .Select(g => (g.Key, speed * g.Count() / 4 / Rules.Values[g.Key])).OrderByDescending(x => x.Item2).ToArray();
+          .Select(g => (g.Key, speed * g.Count() / 4 / s.Rules.Values[g.Key])).OrderByDescending(x => x.Item2).ToArray();
     }
     public override void Produce(Session s)
     {
@@ -152,7 +153,11 @@ public partial class Session
                 b.Rotation = (b.Rotation + 5 * b.Efficiency) % 360;
             if (b.Kind == Wind)
                 b.Rotation = (b.Rotation + Sky * 1.5) % 360;
-            if (b is Conveyor c) c.Move();
+            if (b is Conveyor c)
+            {
+                c.Move();
+                if (c.RepairMemory > 0 && --c.RepairMemory == 0) Array.Clear(current, 0, 6);
+            }
         }
         int count = Buildings.Count;
         for (int i = 0; i < count; i++)
@@ -186,7 +191,7 @@ public partial class Session
             }
         if (n == 0)
             return false;
-        for (int pass = 0; pass < 2; pass++)
+        for (int pass = 0; pass < (stream < 0 ? 1 : 2); pass++)
             for (int j = 0; j < n; j++)
             {
                 int i = (b.Cursor + j) % n;
