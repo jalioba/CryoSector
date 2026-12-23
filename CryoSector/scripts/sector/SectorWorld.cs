@@ -175,6 +175,8 @@ public partial class Sector
                 Track(q.Kind, ScreenAt(q.Center), z, direction, Connections(q.Pos, direction, true), 0, tint);
             else
                 Sprite(q.Kind.ToString(), ScreenAt(q.Center), z * All[q.Kind].Size, q.Dir * 90, tint);
+            if (q.Progress > 0)
+                Bar(ScreenAt(q.Center) - new Vector2(z * .5f, z * .52f), z, (float)q.Progress / q.BuildTicks, Teal);
         }
         if (selectionStart == null && !blocked && tool is Kind kind)
             Ghost(kind, cursor);
@@ -246,11 +248,6 @@ public partial class Sector
             }
             if (t >= .5f)
                 Disc(b, z * (1 - t) * .6f, WithAlpha(Amber, 1 - t));
-        }
-        if (game.Snow > 0)
-        {
-            DrawRect(new Rect2(0, 0, 1920, 1080), Rgb(24, 45, 77, (int)(game.Snow * 65)));
-            Snow(game.Snow, (game.Ticks + fraction) * Session.Dt);
         }
     }
     void Explosion(Vector2 center, float z, float age, int seed)

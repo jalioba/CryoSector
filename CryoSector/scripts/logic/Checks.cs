@@ -12,9 +12,13 @@ internal static partial class Checks
             throw new InvalidOperationException(message);
         Console.WriteLine("OK   " + message);
     }
-    static Session Start(bool fresh = false)
+    internal static string TestPath(string file) => file is "level1.txt" or "level1_floor.txt"
+        ? Path.Combine(AppContext.BaseDirectory, "scripts", "tests", "maps", file)
+        : Catalog.PathOf(file);
+
+    static Session Start(bool fresh = false, Difficulty mode = Difficulty.Normal)
     {
-        var s = new Session();
+        var s = new Session(TestPath, mode);
         if (!fresh) s.RestoreResearch(Technology.Tree.Keys);
         if (!s.Land(new(49, 84)))
             throw new InvalidOperationException("landing");
@@ -174,7 +178,7 @@ internal static partial class Checks
         line.Order(CopperWall, new(47, 82));
         line.Order(Bridge, new(50, 82));
         line.Order(Fast, new(51, 82));
-        line.Step();
+        RunFor(line, 3);
         Check(line.Send(new(45, 82), 0, Tin) && line.At(new(51, 82)) is Conveyor { Cargo: [{ Item: Tin }] }
             && !line.Send(new(45, 82), 0, Iron), "Bridge crosses buildings and respects blocked exit");
         line.Remove(line.At(new(50, 82))!, false);
@@ -237,7 +241,7 @@ internal static partial class Checks
         var walker = new Crawler(new(46, 85));
         walker.Move(s);
         s.Order(CopperWall, new(47, 85));
-        s.Step();
+        RunFor(s, 2);
         var wall = s.At(new(47, 85))!;
         for (int i = 0; i < Session.Rate * 9; i++) walker.Move(s);
         Check(wall.Hp == wall.Info.Life && s.Core!.Hp < 2000, "New wall is bypassed during a step");
@@ -245,7 +249,7 @@ internal static partial class Checks
         s = Start();
         var trapped = new Crawler(new(46, 85));
         for (int d = 0; d < 4; d++) s.Order(CopperWall, new Cell(46, 85).Next(d));
-        s.Step();
+        RunFor(s, 8);
         for (int i = 0; i < Session.Rate; i++) trapped.Move(s);
         Check(!s.ClearCorner(new(46, 85), new(47, 84)), "Cannot squeeze between two walls");
         Check(s.Buildings.OfType<Wall>().Any(w => w.Hp < w.Info.Life), "Sealed route forces a breach");
@@ -342,8 +346,12 @@ internal static partial class Checks
 
     public static void Run()
     {
+        // Validate the shipped map independently of the scripted playthrough.
+        _ = new Session();
+        Console.WriteLine("GODOT_MAP_OK");
         RobotShots();
         CombatAndPower();
+        WallConstruction();
         FileRecovery();
         WireOrders();
         Logistics();
@@ -381,9 +389,9 @@ internal static partial class Checks
             if (x == 52 && y is 84 or 85) continue;
             if (x is 45 or 52 || y is 77 or 87) s.Order(CopperWall, new(x, y));
         }
-        RunFor(s, 1);
-        Check(s.Buildings.OfType<Wall>().Count() == 32, "Copper perimeter protects ammunition supply");
-        RunFor(s, 1199);
+        RunFor(s, 200);
+        Check(s.Buildings.OfType<Wall>().Count() == 32, $"Copper perimeter protects ammunition supply: {s.Buildings.OfType<Wall>().Count()} walls, {s.Plans.Count} plans, {s.Stock[Copper]} copper, {s.Kills} kills");
+        RunFor(s, 1000);
         Check(s.Won && s.Kills == 456, $"Victory: kills={s.Kills} wave={s.WaveIndex} hp={s.Core!.Hp} time={s.Clock / 24} ore={s.Stock[0]}");
         s = Start();
         s.Lesson = -1;
@@ -478,7 +486,7 @@ internal static partial class Checks
         s.Order(CopperWall, new(52, 83));
         s.Order(CopperWall, new(54, 83));
         s.Order(CopperWall, new(46, 84));
-        s.Step();
+        RunFor(s, 6);
         var first = s.At(new(52, 83))!;
         var second = s.At(new(54, 83))!;
         var distant = s.At(new(46, 84))!;
@@ -600,9 +608,21 @@ internal static partial class Checks
         Check(s.At(new(48, 84))?.Kind == Cross, "Automatic crossing");
         s = Start();
         s.Lesson = -1;
+        float light = s.Snow;
+        RunFor(s, 3);
+        float wind = s.Snow;
+        Check(light > 0 && wind > 3 * light, "Light snow intensifies in wind");
         s.Clock = 220 * 24 - 1;
         s.Step();
-        Check(s.Sky == 2, "Weather transition");
+        Check(s.Sky == 2 && s.Snow < wind && s.Snow > light, "Smooth weather transition");
+        foreach (var change in s.Rules.Weather.Skip(2).Take(4))
+        {
+            s.Clock = change[0] * Session.Rate - 1;
+            RunFor(s, 3);
+            if (s.Sky == 3) Check(s.Snow > wind, "Snowfall is denser than wind");
+            if (s.Sky == 4) Check(s.Snow == 1, "Blizzard reaches full density");
+        }
+        Check(s.Sky == 0 && s.Snow == light, "Light snow persists in calm weather");
         s = Start();
         for (int i = 0; i < 10; i++)
             s.Order(Pole, new(46 + i, 81));

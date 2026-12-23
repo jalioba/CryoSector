@@ -16,7 +16,11 @@ public partial class Sector : GameView
         if (!RequirePlayer()) return;
         GetNode<Control>("LandingLayout").Hide();
         GetNode<Control>("BattleLayout").Hide();
-        try { game = new Session(); }
+        try
+        {
+            var mode = Profiles.Local.Mode;
+            game = OS.GetCmdlineUserArgs().Contains("--self-test") ? new Session(Checks.TestPath, mode) : new Session(mode);
+        }
         catch (InvalidMapException e)
         {
             GD.PushWarning(e.ToString());
@@ -126,7 +130,7 @@ public partial class Sector : GameView
     float heading, desiredHeading, thrust;
     bool flying, firing;
     Vector2? pendingAim;
-    float zoneAngle;
+    float zoneAngle, snowTime;
     bool wasLanding;
     public override void _Notification(int what)
     {
@@ -167,7 +171,11 @@ public partial class Sector : GameView
             else pausePanel.Visible = !pausePanel.Visible;
         }
         bool live = !Busy && !Overlay;
-        if (live && !paused) zoneAngle = (zoneAngle + dt * .35f) % Mathf.Tau;
+        if (live && !paused)
+        {
+            zoneAngle = (zoneAngle + dt * .35f) % Mathf.Tau;
+            snowTime += dt;
+        }
         wasLanding = Landing;
         if (!live || source != null && game.At(source.Pos) != source)
             source = null;
@@ -315,6 +323,9 @@ public partial class Sector : GameView
         if (reading) { GuideWindow(); return; }
         paletteHint = null;
         World();
+        if (game.Snow > .6f)
+            DrawRect(new Rect2(0, 0, 1920, 1080), Rgb(24, 45, 77, (int)((game.Snow - .6f) * 162.5f)));
+        Snow(.55f + .45f * game.Snow, snowTime, game.Snow);
         if (researching) DrawResearch();
         else
         {

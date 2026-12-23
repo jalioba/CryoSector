@@ -12,6 +12,7 @@ internal sealed class Profiles(string path)
     internal record Player(long Id, string Name);
     internal record Stats(bool Completed, long Attempts, int Best, string Leader, int Record);
     public Player? Active { get; private set; }
+    public Difficulty Mode { get; private set; } = Difficulty.Normal;
     public Stats? Progress { get; private set; }
     const int Rounds = 600_000;
     bool initialized;
@@ -103,6 +104,7 @@ internal sealed class Profiles(string path)
             tx.Commit();
             return (new Player(id, name), stats);
         });
+        Mode = Difficulty.Normal;
     }
 
     public void Authenticate(long id, string password, bool delete = false)
@@ -130,13 +132,14 @@ internal sealed class Profiles(string path)
                 remove.ExecuteNonQuery();
                 result = Active?.Id == id ? null : Active;
             }
-            var stats = result == null ? null : ReadStats(db, tx, result.Id);
+            var stats = result == null ? null : ReadStats(db, tx, result.Id, delete ? Mode : Difficulty.Normal);
             tx.Commit();
             return (result, stats);
         });
+        if (!delete || Active == null) Mode = Difficulty.Normal;
     }
 
-    public void Logout() { Active = null; Progress = null; }
+    public void Logout() { Active = null; Progress = null; Mode = Difficulty.Normal; }
     long Id => Active?.Id ?? throw new ProfileException("Сначала войдите в профиль.");
 
     public void LoadResearch(Session session) => Run(db =>
@@ -179,6 +182,19 @@ internal sealed class Profiles(string path)
         catch (ProfileException e) { Godot.GD.PushWarning(e.ToString()); return false; }
     }
 
+    public void ChooseDifficulty(Difficulty mode)
+    {
+        if (Mode == mode) return;
+        Progress = Run(db =>
+        {
+            using var tx = db.BeginTransaction(deferred: true);
+            var stats = ReadStats(db, tx, Id, mode);
+            tx.Commit();
+            return stats;
+        });
+        Mode = mode;
+    }
+
     public void Finish(Session game)
     {
         if (!game.Lost && !game.Won) return;
@@ -186,28 +202,30 @@ internal sealed class Profiles(string path)
         {
             using var tx = db.BeginTransaction();
             using var cmd = Sql(db, """
-                INSERT INTO attempts(profile_id,sector,won,wave,seconds,kills,core_percent)
-                VALUES($0,$1,$2,$3,$4,$5,$6)
+                INSERT INTO attempts(profile_id,sector,won,wave,seconds,kills,core_percent,difficulty)
+                VALUES($0,$1,$2,$3,$4,$5,$6,$7)
                 """, Id, Session.SectorNumber, game.Won, game.WaveIndex, game.Clock / Session.Rate,
-                game.Kills, game.Lost ? 0 : game.CoreHealth * 100);
+                game.Kills, game.Lost ? 0 : game.CoreHealth * 100, game.Mode.ToString().ToLowerInvariant());
             cmd.Transaction = tx;
             cmd.ExecuteNonQuery();
-            var stats = ReadStats(db, tx, Id);
+            var stats = ReadStats(db, tx, Id, game.Mode);
             tx.Commit();
             return stats;
         });
+        Mode = game.Mode;
     }
 
-    static Stats ReadStats(SqliteConnection db, SqliteTransaction tx, long id)
+    static Stats ReadStats(SqliteConnection db, SqliteTransaction tx, long id, Difficulty mode = Difficulty.Normal)
     {
         using var cmd = Sql(db, """
-            WITH runs AS (SELECT * FROM attempts WHERE sector=$1 AND difficulty='normal'),
+            WITH runs AS (SELECT * FROM attempts WHERE sector=$1 AND difficulty=$2),
             best AS (SELECT p.name,r.kills FROM runs r JOIN profiles p ON p.id=r.profile_id
                      ORDER BY r.kills DESC,r.core_percent DESC,r.id LIMIT 1)
-            SELECT coalesce(max(won),0),count(*),coalesce(max(kills),0),
+            SELECT EXISTS(SELECT 1 FROM attempts WHERE profile_id=$0 AND sector=$1 AND won=1),
+                   count(*),coalesce(max(kills),0),
                    coalesce((SELECT name FROM best),''),coalesce((SELECT kills FROM best),0)
             FROM runs WHERE profile_id=$0
-            """, id, Session.SectorNumber);
+            """, id, Session.SectorNumber, mode.ToString().ToLowerInvariant());
         cmd.Transaction = tx;
         using var row = cmd.ExecuteReader();
         row.Read();

@@ -260,7 +260,7 @@ public abstract partial class GameView : Control
     SubViewport? snowLayer;
     ShaderMaterial snowMaterial = null!;
 
-    protected void Snow(float amount, float time)
+    protected void Snow(float amount, float time, float density = 1f)
     {
         if (snowLayer == null)
         {
@@ -278,7 +278,7 @@ public abstract partial class GameView : Control
         }
         snowMaterial.SetShaderParameter("intensity", amount);
         snowMaterial.SetShaderParameter("time", time);
-        // Draw between the world and HUD. No viewport updates during clear weather.
+        snowMaterial.SetShaderParameter("density", density);
         snowLayer.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
         DrawTexture(snowLayer.GetTexture(), Vector2.Zero);
     }

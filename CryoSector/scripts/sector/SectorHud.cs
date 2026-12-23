@@ -41,7 +41,7 @@ public partial class Sector
             Text("ЛКМ  Установить ядро     ·     Пунктир отмечает запрет     ·     Esc  Меню", 740, 23, 26);
             AtPanel("Brief", 44, 130);
             PanelTitle("Brief", 44, 130, 34);
-            Text($"Всего волн — {game.Waves.Length}", 74, 215);
+            Text($"{game.Mode.Title()} · Волн {game.Waves.Length}", 74, 215);
             Text("Бирюзовые кольца отмечают", 74, 266, 25, Muted);
             Text("три площадки рядом с рудой.", 74, 297, 25, Muted);
             Text("Выберите свободные 3×3", 74, 352);
@@ -98,7 +98,8 @@ public partial class Sector
             Underflow => "Прямо, если бока заняты",
             Bridge => "Два конца → → через 2–6 клеток",
             >= Cannon and <= Missile => $"Огонь до {info.Range} кл. · нужны припасы",
-            >= CopperWall and <= BronzeWall => "Задерживает противников",
+            CopperWall or IronWall => $"Задерживает врагов · постройка {info.BuildSeconds} с",
+            BronzeWall => "Задерживает противников",
             Furnace => "Медь + олово → бронза",
             Mender => $"Радиус {info.Range} кл. · {RepairStation.Rate} HP/с · по одной цели",
             Pole => "Связь 10 кл. · авто 4 кл. · 8 мест",

@@ -7,6 +7,8 @@ namespace CryoSector.Logic;
 
 public record Plan(Kind Kind, Cell Pos, int Dir, Building? Old, Cell? Wire, bool Steel = false)
 {
+    public int BuildTicks => All[Kind].BuildSeconds * Session.Rate;
+    public int Progress { get; internal set; }
     public int[] Cost { get; } = Old is Drill
         ? All[Kind].Cost.Select((n, i) => n - Old.Info.Cost[i]).ToArray()
         : All[Kind].Cost;
@@ -148,6 +150,7 @@ public partial class Session
                 Tell("Нет свободного разъёма для опоры");
                 continue;
             }
+            if (target.BuildTicks > 0 && ++target.Progress < target.BuildTicks) return;
             var cost = Cost(target);
             Pay(cost);
             Plans.Remove(target);
@@ -175,6 +178,7 @@ public partial class Session
             if (target.Wire is Cell pos && At(pos) is Building source)
                 Connect(source, built);
             Sound?.Invoke("build");
+            if (target.BuildTicks > 0) return;
         }
         Mine();
     }

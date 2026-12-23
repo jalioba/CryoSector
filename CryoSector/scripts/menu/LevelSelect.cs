@@ -4,6 +4,8 @@ using CryoSector.Logic;
 
 public partial class LevelSelect : MenuView
 {
+    static readonly Difficulty[] Modes = Enum.GetValues<Difficulty>();
+    bool selectionFailed;
     int selected;
     string waveCount = "—";
     float alpha;
@@ -66,15 +68,49 @@ public partial class LevelSelect : MenuView
         string[] values = [$"{l.MapSize}×{l.MapSize}", waveCount, l.Exits, $"{l.Copper} меди, {l.Iron} железа", l.Enemies];
         for (int i = 0; i < titles.Length; i++)
         {
-            Text(titles[i], x, y + 150 + i * 81, 22, WithAlpha(Gray, alpha));
-            Text(values[i], x, y + 180 + i * 81, 30, WithAlpha(White, alpha));
+            Text(titles[i], x, y + 114 + i * 59, 22, WithAlpha(Gray, alpha));
+            Text(values[i], x, y + 136 + i * 59, 30, WithAlpha(White, alpha));
         }
-        if (Profiles.Local.Progress is { } stats)
+        Rect2 ModeButton(int i) => new(x + i * 186, y + 463, 174, 86);
+        Text("Сложность · число врагов", x, y + 422, 29, White);
+        for (int i = 0; i < Modes.Length; i++)
         {
-            Text($"{(stats.Completed ? "Пройден" : "Доступен")} · Рекорд {stats.Best}", x, card.End.Y - 204, 24, Teal);
+            var mode = Modes[i];
+            var button = ModeButton(i);
+            if (ReleaseOver(button))
+            {
+                Play("click");
+                try
+                {
+                    Profiles.Local.ChooseDifficulty(mode);
+                    selectionFailed = false;
+                }
+                catch (ProfileException e)
+                {
+                    GD.PushWarning(e.Message);
+                    selectionFailed = true;
+                }
+            }
+        }
+        for (int i = 0; i < Modes.Length; i++)
+        {
+            var mode = Modes[i];
+            var button = ModeButton(i);
+            bool active = Profiles.Local.Mode == mode;
+            Keycap(button, active, !Busy && Over(button));
+            string title = mode.Title(), percent = $"{(int)mode}%";
+            float center = button.GetCenter().X;
+            Text(title, center - Measure(title, 24).X / 2, button.Position.Y + 16, 24, White);
+            Text(percent, center - Measure(percent, 31).X / 2, button.Position.Y + 46, 31, active ? Teal : Gray);
+        }
+        if (selectionFailed)
+            Text("Ошибка чтения рекордов. Выберите сложность ещё раз.", x, card.End.Y - 204, 20, Danger);
+        else if (Profiles.Local.Progress is { } stats)
+        {
+            Text($"{(stats.Completed ? "Сектор пройден" : "Сектор доступен")} · Рекорд {stats.Best}", x, card.End.Y - 204, 24, Teal);
             if (stats.Leader.Length > 0)
                 Text($"Лучший · {stats.Leader} · {stats.Record}", x, card.End.Y - 168, 20, Gray);
         }
-        if (ActionButton("Layout/Card/Land", true, 38, card.Position)) Go("Sector");
+        if (ActionButton("Layout/Card/Land", !selectionFailed, 38, card.Position)) Go("Sector");
     }
 }

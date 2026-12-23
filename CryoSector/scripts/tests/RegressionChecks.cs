@@ -7,6 +7,34 @@ namespace CryoSector.Logic;
 
 internal static partial class Checks
 {
+    static void WallConstruction()
+    {
+        var s = Start();
+        Cell copper = new(48, 85), iron = new(47, 85);
+        s.Stock[Copper] = 9;
+        s.Order(CopperWall, copper);
+        RunFor(s, 2);
+        Check(s.Plans.Single().Progress == 0, "Wall waits for ten copper");
+        s.Stock[Copper] = 10;
+        s.Stock[Iron] = 10;
+        s.Order(IronWall, iron);
+        for (int i = 1; i < 2 * Session.Rate; i++) s.Step();
+        Check(s.At(copper) == null && s.Stock[Copper] == 10, "No premature wall or payment");
+        s.Step();
+        Check(s.At(copper)?.Kind == CopperWall && s.Stock[Copper] == 0, "Copper wall takes two seconds");
+        for (int i = 1; i < 4 * Session.Rate; i++) s.Step();
+        Check(s.At(iron) == null && s.Stock[Iron] == 10, "Queued walls do not share a tick");
+        s.Step();
+        Check(s.At(iron)?.Kind == IronWall && s.Stock[Iron] == 0, "Iron wall takes four seconds");
+        s.Stock[Iron] = 10;
+        Cell cancel = new(46, 85);
+        s.Order(IronWall, cancel);
+        RunFor(s, 2);
+        s.Dismantle(new(cancel, cancel));
+        RunFor(s, 3);
+        Check(s.At(cancel) == null && s.Stock[Iron] == 10 && s.Plans.Count == 0, "Cancelled wall costs nothing");
+    }
+
     static void BeltRoutes()
     {
         foreach (bool quick in new[] { false, true })
@@ -123,7 +151,7 @@ internal static partial class Checks
             {
                 var bad = Path.Combine(dir.FullName, name);
                 if (content != null) File.WriteAllText(bad, content);
-                try { _ = new Session(f => f == name ? bad : Catalog.PathOf(f)); }
+                try { _ = new Session(f => f == name ? bad : TestPath(f)); }
                 catch (InvalidMapException) { Check(true, $"Rejected invalid sector data in {name}"); return; }
                 throw new InvalidOperationException($"Invalid {name} accepted");
             }
@@ -134,7 +162,7 @@ internal static partial class Checks
             Reject("waves.json", "{");
             Reject("balance.json", System.Text.Json.JsonSerializer.Serialize(s.Rules with { Preparation = 100_000_000 }));
             Reject("balance.json", System.Text.Json.JsonSerializer.Serialize(s.Rules with { Weather = [[0, 0], [100_000_000, 1]] }));
-            var isolated = new Session();
+            var isolated = new Session(TestPath);
             string row = isolated.Map[80];
             isolated.Map[80] = new string('#', Session.Size);
             Check(!isolated.Land(new(49, 84)) && isolated.Core == null && isolated.Buildings.Count == 0,

@@ -17,10 +17,12 @@ internal static class SectorFiles
 
     public static string[] Lines(Func<string, string> path, string file) => Read(path, file, File.ReadAllLines);
 
-    public static Wave[] Waves(Func<string, string> path, Balance rules)
+    public static Wave[] Waves(Func<string, string> path, Balance rules, Difficulty mode = Difficulty.Normal)
     {
         var waves = Read(path, "waves.json", p => JsonSerializer.Deserialize<Wave[]>(File.ReadAllText(p)));
         if (waves is not { Length: > 0 }) throw new InvalidMapException("В waves.json нет волн.");
+        // Carry hundredths of an enemy forward so rounding does not bias the sector total.
+        int carry = 0;
         for (int i = 0; i < waves.Length; i++)
         {
             var w = waves[i];
@@ -28,8 +30,16 @@ internal static class SectorFiles
                 w.Crawlers + (long)w.Swarm is <= 0 or > Session.Size * Session.Size ||
                 w.Delay < 0 || !double.IsFinite(w.Delay))
                 throw new InvalidMapException($"Проверьте состав и интервал волны {i + 1} в waves.json.");
+            int original = w.Crawlers + w.Swarm;
+            int scaled = original * (int)mode + carry;
+            int count = Math.Max(1, (scaled + 50) / 100);
+            carry = Math.Max(-50, scaled - count * 100);
+            if (count > Session.Size * Session.Size)
+                throw new InvalidMapException($"Слишком много врагов в волне {i + 1} на сложности «{mode.Title()}».");
+            int swarm = (count * w.Swarm + original / 2) / original;
+            waves[i] = new Wave(count - swarm, swarm, w.Delay);
             long start = rules.Preparation + (long)i * rules.Interval;
-            double delay = Math.Round((w.Crawlers + w.Swarm - 1) * w.Delay * Session.Rate);
+            double delay = Math.Round((count - 1) * w.Delay * Session.Rate);
             if (start > int.MaxValue / Session.Rate || start * Session.Rate + delay > int.MaxValue)
                 throw new InvalidMapException($"Волна {i + 1} выходит за пределы игрового времени.");
         }

@@ -34,12 +34,21 @@ public enum Kind
     Pole, Solar, Burner, Wind, Geo, Battery, Bank, Mender
 }
 
-public record Spec(string Name, int Size, int Life, int[] Cost, int Watts = 0, int Range = 0);
+public record Spec(string Name, int Size, int Life, int[] Cost, int Watts = 0, int Range = 0, int BuildSeconds = 0);
+public enum Difficulty { Easy = 80, Normal = 100, Hard = 120 }
 public record Wave(int Crawlers, int Swarm, double Delay);
 public record Balance(int Preparation, int Interval, int CoreRadius, float BuildRadius, double[] Values, int[][] Weather);
 
 public static class Catalog
 {
+    public static string Title(this Difficulty mode) => mode switch
+    {
+        Difficulty.Easy => "Новобранец",
+        Difficulty.Normal => "Боец",
+        Difficulty.Hard => "Ветеран",
+        _ => throw new ArgumentOutOfRangeException(nameof(mode))
+    };
+
     public static string PathOf(string file) => Path.Combine(AppContext.BaseDirectory, "assets", "sector", file);
     public static readonly string[] Skies = ["Штиль", "Ветер", "Облачно", "Снегопад", "Метель"];
     public static readonly Dictionary<Kind, Spec> All = new()
@@ -60,8 +69,8 @@ public static class Catalog
         [Laser] = new("Лазерная", 2, 450, Price(40, aluminum: 20, crystal: 5), 30, Range: 8),
         [Mortar] = new("Миномётная", 3, 550, Price(40, 25, 10), Range: 10),
         [Missile] = new("Ракетная", 3, 600, Price(50, 30, 15, 10), Range: 12),
-        [CopperWall] = new("Медная стена", 1, 300, Price(4)),
-        [IronWall] = new("Железная стена", 1, 450, Price(0, 4)),
+        [CopperWall] = new("Медная стена", 1, 300, Price(10), BuildSeconds: 2),
+        [IronWall] = new("Железная стена", 1, 450, Price(iron: 10), BuildSeconds: 4),
         [BronzeWall] = new("Бронзовая стена", 1, 500, Price(bronze: 2)),
         [Drill1] = new("Бур I", 2, 200, Price(10), 5),
         [Drill2] = new("Бур II", 2, 450, Price(20, 10), 10),

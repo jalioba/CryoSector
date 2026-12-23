@@ -42,6 +42,23 @@ internal static partial class Checks
         db.Finish(won);
         Check(db.Progress is { Completed:true, Best:12, Attempts:2 }, "Immediate result update");
 
+        var easy = Start(mode: Difficulty.Easy);
+        var hard = Start(mode: Difficulty.Hard);
+        static int Total(Session s) => s.Waves.Sum(w => w.Crawlers + w.Swarm);
+        Check(Total(easy) == 365 && Total(won) == 456 && Total(hard) == 547, "Difficulty scales sector totals");
+        Check(easy.Waves.Select(w => w.Delay).SequenceEqual(won.Waves.Select(w => w.Delay)) &&
+              hard.Waves.Select(w => w.Delay).SequenceEqual(won.Waves.Select(w => w.Delay)) &&
+              easy.Stock.SequenceEqual(hard.Stock), "Difficulty preserves wave timing and starting resources");
+        db.ChooseDifficulty(Difficulty.Hard);
+        Check(db.Progress is { Completed:true, Attempts:0, Leader:"" }, "Shared victory with separate difficulty records");
+        hard.Kills = 19;
+        hard.Core!.Hp = 0;
+        db.Finish(hard);
+        db.ChooseDifficulty(Difficulty.Easy);
+        Check(db.Progress is { Attempts:0, Record:0 }, "Easy leaderboard excludes other modes");
+        db.ChooseDifficulty(Difficulty.Hard);
+        Check(db.Progress is { Attempts:1, Best:19, Leader:"Север", Record:19 }, "Veteran result survives switching");
+
         db = new Profiles(path);
         Reject(() => db.Authenticate(id, "wrong"), "Wrong password rejected after restart");
         Check(db.Active == null, "No automatic sign-in");
@@ -50,7 +67,9 @@ internal static partial class Checks
         db.LoadResearch(restored);
         Check(restored.Known(Overflow) && restored.Known(Cross) &&
             db.Progress is { Completed:true, Best:12, Attempts:2 }, "Research, victory and history survive restart");
+        db.ChooseDifficulty(Difficulty.Hard);
         db.Create("O'Brien", "pass");
+        Check(db.Mode == Difficulty.Normal, "New profile starts on normal");
         var other = Start(fresh: true);
         db.LoadResearch(other);
         Check(!other.Known(Cross) && !other.Known(Overflow) &&

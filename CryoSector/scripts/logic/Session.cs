@@ -46,7 +46,8 @@ public partial class Session
     public float Distance;
     public bool Delivered;
     public int Ticks, Clock, Kills, WaveIndex, WeatherIndex;
-    public float Snow;
+    const float LightSnow = .16f;
+    public float Snow { get; private set; } = LightSnow;
     public int Sky => Rules.Weather[WeatherIndex][1];
     public int NextWave => Rules.Preparation + WaveIndex * Rules.Interval;
     public bool Lost => Core?.Hp <= 0;
@@ -60,12 +61,15 @@ public partial class Session
         NoticeUntil = Ticks + 72;
     }
 
-    public Session() : this(PathOf) { }
+    public Difficulty Mode { get; }
 
-    internal Session(Func<string, string> path)
+    public Session(Difficulty mode = Difficulty.Normal) : this(PathOf, mode) { }
+
+    internal Session(Func<string, string> path, Difficulty mode = Difficulty.Normal)
     {
         Rules = SectorFiles.Balance(path);
-        Waves = SectorFiles.Waves(path, Rules);
+        Mode = mode;
+        Waves = SectorFiles.Waves(path, Rules, mode);
         Floor = SectorFiles.Lines(path, $"level{SectorNumber}_floor.txt");
         Map = SectorFiles.Lines(path, $"level{SectorNumber}.txt");
         if (Floor.Length != Size || Floor.Any(row => row.Length != Size || row.Any(c => !".ir".Contains(c))))
@@ -192,7 +196,14 @@ public partial class Session
             if (WeatherIndex + 1 < Rules.Weather.Length && Clock >= Rules.Weather[WeatherIndex + 1][0] * Rate)
                 WeatherIndex++;
         }
-        float weather = Sky == 4 ? 1 : Sky == 3 ? .4f : 0;
+        float weather = Sky switch
+        {
+            1 => .56f, // wind
+            2 => .32f, // clouds
+            3 => .75f, // snowfall
+            4 => 1f,   // blizzard
+            _ => LightSnow
+        };
         Snow += Math.Clamp(weather - Snow, -Dt / 3, Dt / 3);
         foreach (var station in stations) station.Acquire(Buildings);
         Power();

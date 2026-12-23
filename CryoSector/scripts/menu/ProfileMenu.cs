@@ -1,4 +1,5 @@
 using CryoSector.Data;
+using CryoSector.Logic;
 using Godot;
 
 public partial class Main
@@ -50,7 +51,7 @@ public partial class Main
         GetNode<Button>("Layout/Play").Disabled = GetNode<Button>("Layout/Continue").Disabled = Store.Active == null;
         GetNode<Label>("Layout/PlayerName").Text = Store.Active?.Name ?? "Войдите в профиль";
         GetNode<Label>("Layout/Record").Text = Store.Progress is { } s
-            ? $"Сектор 1 · {(s.Completed ? "Пройден" : "Доступен")}\nПопытки {s.Attempts}   Рекорд {s.Best}"
+            ? $"Сектор 1 · {Store.Mode.Title()} · {(s.Completed ? "Пройден" : "Доступен")}\nПопытки {s.Attempts}   Рекорд {s.Best}"
             : "Для игры нужен профиль";
         Field<Button>("Logout").Visible = Store.Active != null;
     }
