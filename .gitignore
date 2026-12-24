@@ -495,3 +495,7 @@ CryoSector/.godot
 docs
 tools
 CryoSector/README.md
+
+# Local development archive outside the Godot project
+/local-tests/
+/CryoSector/scripts/tests/

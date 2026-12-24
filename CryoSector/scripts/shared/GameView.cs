@@ -266,7 +266,7 @@ public abstract partial class GameView : Control
         {
             snowMaterial = new ShaderMaterial
             {
-                Shader = GD.Load<Shader>("res://assets/sector/rain_and_snow_shader.gdshader")
+                Shader = GD.Load<Shader>("res://assets/shaders/rain_and_snow_shader.gdshader")
             };
             snowLayer = new SubViewport
             {

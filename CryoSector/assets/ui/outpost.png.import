@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://p5ivb5pyxn4o"
-path="res://.godot/imported/Base.png-7038f6d70b72deeb619bbdd748291679.ctex"
+uid="uid://xke8yn6w6a83"
+path="res://.godot/imported/outpost.png-3d83c049fa9f50de59ea1cfd30ef5ee2.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/previews/Base.png"
-dest_files=["res://.godot/imported/Base.png-7038f6d70b72deeb619bbdd748291679.ctex"]
+source_file="res://assets/ui/outpost.png"
+dest_files=["res://.godot/imported/outpost.png-3d83c049fa9f50de59ea1cfd30ef5ee2.ctex"]
 
 [params]
 

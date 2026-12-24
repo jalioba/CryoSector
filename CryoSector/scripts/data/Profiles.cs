@@ -8,7 +8,7 @@ internal sealed class ProfileException(string message, Exception? inner = null) 
 
 internal sealed class Profiles(string path)
 {
-    internal static Profiles Local { get; set; } = new(Godot.ProjectSettings.GlobalizePath("user://cryosector.db"));
+    internal static Profiles Local { get; } = new(Godot.ProjectSettings.GlobalizePath("user://cryosector.db"));
     internal record Player(long Id, string Name);
     internal record Stats(bool Completed, long Attempts, int Best, string Leader, int Record);
     public Player? Active { get; private set; }

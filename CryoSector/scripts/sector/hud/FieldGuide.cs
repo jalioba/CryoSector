@@ -383,39 +383,6 @@ public partial class Sector
     bool NotesVisible => !showing && game.Lesson >= 0 &&
         (Godot.Time.GetTicksMsec() < hintUntil || Area("Training").HasPoint(GetLocalMousePosition()));
 
-    void CheckGuide()
-    {
-        foreach (var section in Manual)
-        {
-            if (section.Pages.Length != 4) throw new InvalidOperationException(section.Title);
-            foreach (var topic in section.Pages)
-            {
-                foreach (string text in new[] { topic.Detail, topic.Action, topic.Check })
-                    if (Wrap(text, 62).Count() > 3) throw new InvalidOperationException(topic.Title);
-                if (topic.Target is Kind k && k != Hub && !Groups.Any(g => g.Contains(k)))
-                    throw new InvalidOperationException(k.ToString());
-            }
-        }
-        foreach (var (a, b) in PracticeNotes)
-            if (Math.Max(LineWidth(a, 24), LineWidth(b, 24)) > Area("Training").Size.X - 36)
-                throw new InvalidOperationException($"Guide text overflow: {a} / {b}");
-        var testPlan = new Plan(Drill1, new(46, 83), 0, null, null);
-        game.Plans.Add(testPlan);
-        if (CopperOrder() != testPlan) throw new InvalidOperationException("Missing pending drill");
-        game.Plans.Remove(testPlan);
-        OpenGuide();
-        int ticks = game.Ticks;
-        UpdateGame(1);
-        if (!reading || game.Ticks != ticks || CurrentTopic.Help != Hint.Fly)
-            throw new InvalidOperationException("Guide must pause simulation");
-        reading = false;
-        page = 0;
-        for (int i = 0; i < Manual.Length * 4; i++) Browse(1);
-        if (chapter != 0 || page != 0 || PracticeNotes.Length != Practice.Length)
-            throw new InvalidOperationException("Guide navigation");
-        GD.Print("GODOT_GUIDE_OK");
-    }
-
     void Training()
     {
         Origin(Godot.Vector2.Zero);

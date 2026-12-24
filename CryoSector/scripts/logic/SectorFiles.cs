@@ -6,20 +6,20 @@ public sealed class InvalidMapException(string message, Exception? cause = null)
 
 internal static class SectorFiles
 {
-    static T Read<T>(Func<string, string> path, string file, Func<string, T> parse)
+    static T Read<T>(string file, Func<string, T> parse)
     {
-        try { return parse(path(file)); }
+        try { return parse(Path.Combine(AppContext.BaseDirectory, "assets", "sector", file)); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
         {
             throw new InvalidMapException($"Не удалось загрузить {file}. Проверьте наличие файла, доступ и формат.", e);
         }
     }
 
-    public static string[] Lines(Func<string, string> path, string file) => Read(path, file, File.ReadAllLines);
+    public static string[] Lines(string file) => Read(file, File.ReadAllLines);
 
-    public static Wave[] Waves(Func<string, string> path, Balance rules, Difficulty mode = Difficulty.Normal)
+    public static Wave[] Waves(Balance rules, Difficulty mode = Difficulty.Normal)
     {
-        var waves = Read(path, "waves.json", p => JsonSerializer.Deserialize<Wave[]>(File.ReadAllText(p)));
+        var waves = Read("waves.json", p => JsonSerializer.Deserialize<Wave[]>(File.ReadAllText(p)));
         if (waves is not { Length: > 0 }) throw new InvalidMapException("В waves.json нет волн.");
         // Carry hundredths of an enemy forward so rounding does not bias the sector total.
         int carry = 0;
@@ -46,9 +46,9 @@ internal static class SectorFiles
         return waves;
     }
 
-    public static Balance Balance(Func<string, string> path)
+    public static Balance Balance()
     {
-        var rules = Read(path, "balance.json", p => JsonSerializer.Deserialize<Balance>(File.ReadAllText(p)));
+        var rules = Read("balance.json", p => JsonSerializer.Deserialize<Balance>(File.ReadAllText(p)));
         if (rules == null || rules.Preparation < 0 || rules.Interval <= 0 || rules.CoreRadius < 0 ||
             rules.BuildRadius < 0 || !float.IsFinite(rules.BuildRadius) ||
             rules.Values?.Length != Ore.Names.Length || rules.Values.Any(x => x <= 0 || !double.IsFinite(x)) ||

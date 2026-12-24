@@ -2,7 +2,7 @@
 
 [ext_resource type="Script" uid="uid://d3oig6sh2k20c" path="res://scripts/menu/Main.cs" id="1"]
 [ext_resource type="FontFile" uid="uid://d05esks3hyveh" path="res://assets/fonts/CANNETAGENCY-Light.ttf" id="2"]
-[ext_resource type="Texture2D" uid="uid://p5ivb5pyxn4o" path="res://assets/previews/Base.png" id="3"]
+[ext_resource type="Texture2D" path="res://assets/ui/outpost.png" id="3"]
 [ext_resource type="PackedScene" path="res://scenes/SettingsPanel.tscn" id="4"]
 [ext_resource type="Theme" path="res://scenes/Interface.tres" id="5"]
 [ext_resource type="Texture2D" uid="uid://cm6r6vm5jlfg2" path="res://assets/ui/actions.svg" id="actions"]
@@ -40,12 +40,15 @@ anchors_preset = 0
 offset_right = 1920.0
 offset_bottom = 1080.0
 
-[node name="Backdrop" type="TextureRect" parent="Layout" unique_id=597140025]
+[node name="Backdrop" type="TextureRect" parent="." unique_id=597140025]
+show_behind_parent = true
+mouse_filter = 2
 layout_mode = 0
 offset_right = 1920.0
 offset_bottom = 1080.0
 texture = ExtResource("3")
 expand_mode = 1
+stretch_mode = 6
 
 [node name="Panel" type="Panel" parent="Layout" unique_id=813170800]
 layout_mode = 0
@@ -141,7 +144,7 @@ offset_top = 996.0
 offset_right = 510.0
 offset_bottom = 1016.0
 theme_override_font_sizes/font_size = 18
-text = "v0.9 · Карагаев Мирас"
+text = "v1.0 · Карагаев Мирас"
 
 [node name="PlayerName" type="Label" parent="Layout" unique_id=912746784]
 layout_mode = 0

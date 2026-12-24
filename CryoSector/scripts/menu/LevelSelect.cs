@@ -14,7 +14,7 @@ public partial class LevelSelect : MenuView
         base._Ready();
         if (!RequirePlayer()) return;
         selected = Selection;
-        try { waveCount = SectorFiles.Waves(Catalog.PathOf, SectorFiles.Balance(Catalog.PathOf)).Length.ToString(); }
+        try { waveCount = SectorFiles.Waves(SectorFiles.Balance()).Length.ToString(); }
         catch (InvalidMapException e) { GD.PushWarning(e.Message); }
         GetNode<Control>("Layout").Hide();
     }

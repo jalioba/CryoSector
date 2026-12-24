@@ -63,15 +63,13 @@ public partial class Session
 
     public Difficulty Mode { get; }
 
-    public Session(Difficulty mode = Difficulty.Normal) : this(PathOf, mode) { }
-
-    internal Session(Func<string, string> path, Difficulty mode = Difficulty.Normal)
+    public Session(Difficulty mode = Difficulty.Normal)
     {
-        Rules = SectorFiles.Balance(path);
+        Rules = SectorFiles.Balance();
         Mode = mode;
-        Waves = SectorFiles.Waves(path, Rules, mode);
-        Floor = SectorFiles.Lines(path, $"level{SectorNumber}_floor.txt");
-        Map = SectorFiles.Lines(path, $"level{SectorNumber}.txt");
+        Waves = SectorFiles.Waves(Rules, mode);
+        Floor = SectorFiles.Lines($"level{SectorNumber}_floor.txt");
+        Map = SectorFiles.Lines($"level{SectorNumber}.txt");
         if (Floor.Length != Size || Floor.Any(row => row.Length != Size || row.Any(c => !".ir".Contains(c))))
             throw new InvalidMapException($"Слой поверхности должен иметь размер {Size}×{Size} и содержать только . i r");
         if (Map.Length != Size || Map.Any(s => s.Length != Size || s.Any(c => !".#SMFTC".Contains(c))) ||

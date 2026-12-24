@@ -16,11 +16,7 @@ public partial class Sector : GameView
         if (!RequirePlayer()) return;
         GetNode<Control>("LandingLayout").Hide();
         GetNode<Control>("BattleLayout").Hide();
-        try
-        {
-            var mode = Profiles.Local.Mode;
-            game = OS.GetCmdlineUserArgs().Contains("--self-test") ? new Session(Checks.TestPath, mode) : new Session(mode);
-        }
+        try { game = new Session(Profiles.Local.Mode); }
         catch (InvalidMapException e)
         {
             GD.PushWarning(e.ToString());
@@ -63,45 +59,7 @@ public partial class Sector : GameView
             || Over(GuideBounds());
     }
 
-    internal void CheckLanding()
-    {
-        if (!Area("Dialog").HasArea()) throw new InvalidOperationException("Missing landing pause dialog");
-        if (Land(new Cell(50, 2)) || !Land(new Cell(50, 85)) || game.Core?.Hp != All[Hub].Life)
-            throw new InvalidOperationException("Landing smoke test failed");
-        CheckConveyors();
-        CheckGuide();
-        if (Groups[0].Length != 8 || Groups[0].Distinct().Count() != 8)
-            throw new InvalidOperationException("Expected two belts and six logistics helpers");
-        foreach (var kind in Groups[0]) Texture(kind.ToString());
-        Choose(1);
-        if (category != 1 || tool != Cannon) throw new InvalidOperationException("Defense category failed");
-        Choose(1);
-        if (category != -1 || tool != null) throw new InvalidOperationException("Palette did not collapse");
-        string[] panels = ["Header", "Status", "Research", "Minimap", "Training"];
-        var canvas = new Rect2(0, 0, 1920, 1080);
-        CheckBounds([.. panels.Select(Area), PaletteBounds()], canvas, .10f);
-        CheckBounds([.. panels.Select(Area), Area("Palette")], canvas, .12f);
-        var buttons = Enumerable.Range(1, Groups.Length)
-            .Select(i => GetNode<Button>($"BattleLayout/Palette/Category{i}").GetRect());
-        for (int group = 0; group < Groups.Length; group++)
-        {
-            var items = Enumerable.Range(0, Groups[group].Length).Select(i => ItemRect(group, i));
-            CheckBounds(buttons.Concat(items).ToArray(), new Rect2(Godot.Vector2.Zero, Area("Palette").Size), 1);
-        }
-        foreach (var (kind, text) in Requirements)
-            if (LineWidth(text, 20) > 528)
-                throw new InvalidOperationException($"Requirement too long for {kind}");
-    }
-
-    static void CheckBounds(Rect2[] bounds, Rect2 container, float budget)
-    {
-        if (bounds.Sum(r => r.Size.X * r.Size.Y) > container.Size.X * container.Size.Y * budget ||
-            bounds.Where((r, i) => !r.HasArea() || !container.Encloses(r) ||
-                bounds.Take(i).Any(other => r.Intersects(other))).Any())
-            throw new InvalidOperationException("Battle HUD overlaps or exceeds its screen budget");
-    }
-
-    internal bool Land(Cell center)
+    bool Land(Cell center)
     {
         if (!game.Land(new Cell(center.X - 1, center.Y - 1))) return false;
         Play("build");

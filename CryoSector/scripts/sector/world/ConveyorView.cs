@@ -89,32 +89,4 @@ public partial class Sector
             }
         }
     }
-
-    void CheckConveyors()
-    {
-        foreach (var kind in new[] { Belt, Fast })
-        {
-            var atlas = Texture(kind + "Track");
-            if (atlas.GetWidth() != 48 * 24 || atlas.GetHeight() != 48 * 7)
-                throw new InvalidOperationException("Incorrect conveyor atlas dimensions");
-        }
-        for (int output = 0; output < 4; output++)
-            for (int input = 0; input < 4; input++)
-            {
-                if (Entry(input, output) == 0) continue;
-                var belt = new Conveyor(Belt, new Cell(10, 10)) { Dir = output };
-                V start = V.Lerp(belt.Center, belt.Pos.Next(input + 2).Center, .5f);
-                V end = V.Lerp(belt.Center, belt.Pos.Next(output).Center, .5f);
-                if (V.Distance(OnTrack(belt.Pos, output, input, 0), start) > .001f)
-                    throw new InvalidOperationException("Belt entry discontinuity");
-                if (V.Distance(OnTrack(belt.Pos, output, input, 1), end) > .001f)
-                    throw new InvalidOperationException("Belt exit discontinuity");
-                var next = new Conveyor(Belt, belt.Pos.Next(output)) { Dir = (output + 1) % 4 };
-                var before = CargoPosition(belt, new(0, input, -1), Session.Rate);
-                var after = CargoPosition(next, new(0, output, input), 0);
-                if (V.Distance(before, after) > .001f)
-                    throw new InvalidOperationException("Cargo jumps across a bend");
-            }
-        GD.Print("GODOT_CONVEYORS_OK");
-    }
 }

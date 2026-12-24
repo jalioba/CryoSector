@@ -49,7 +49,6 @@ public static class Catalog
         _ => throw new ArgumentOutOfRangeException(nameof(mode))
     };
 
-    public static string PathOf(string file) => Path.Combine(AppContext.BaseDirectory, "assets", "sector", file);
     public static readonly string[] Skies = ["Штиль", "Ветер", "Облачно", "Снегопад", "Метель"];
     public static readonly Dictionary<Kind, Spec> All = new()
     {
